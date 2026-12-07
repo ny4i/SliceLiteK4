@@ -70,7 +70,7 @@ const FlexFound* flexFound(int i);
 void flexWifiLost();
 bool flexLoop();                  // call every loop; true if something changed
 
-// ---- Radio control (only with ENABLE_RADIO_CONTROL in config.h) ----
+// ---- Radio control (only when knob tuning is turned on; see Setup.h) ----
 // Everything here acts on the slice shown on the Radio screen. Nothing is sent
 // while transmitting, to a locked slice, or when control is turned off.
 bool flexCanTune();               // receiving, a slice is shown, not locked, control enabled

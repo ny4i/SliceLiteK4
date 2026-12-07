@@ -1,5 +1,6 @@
 #include "Setup.h"
 #include "Flex.h"
+#include "config.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
@@ -11,6 +12,7 @@ static Preferences prefs;
 static bool serverStarted = false;
 static String defaultRadio;
 static String source = "none";     // where the current radio came from: saved / default / auto / none
+static bool radioControl = false;   // knob tuning switch (saved in flash, off until turned on)
 
 // ---- Wi-Fi details: saved on the display (web page), else built in (secrets.h) ----
 static String wifiSsid, wifiPass, wifiSource;   // wifiSource: saved / firmware / ""
@@ -184,6 +186,8 @@ static void sendStatus() {
   jsonKV(j, "wifiState", WiFi.status() == WL_CONNECTED ? "connected" : (setupHaveWifi() ? "connecting" : "not set"));
   jsonKV(j, "apName", apOn ? apName : "");
   jsonKV(j, "wifiError", WiFi.status() == WL_CONNECTED ? "" : failText(lastFailReason));
+  j += "\"vfoBuilt\":"; j += ENABLE_RADIO_CONTROL ? "true" : "false"; j += ',';
+  j += "\"vfo\":"; j += setupRadioControl() ? "true" : "false"; j += ',';
   char num[24];
   snprintf(num, sizeof(num), "%.1f", flex.sDbm);
   j += "\"sDbm\":\""; j += num; j += "\",";
@@ -235,6 +239,30 @@ static void setRadio() {
   prefs.end();
   flexSetRadio(ip.c_str());
   source = "saved";
+  server.send(200, "text/plain", "ok");
+}
+
+// ---- knob tuning switch ----
+void setupLoadOptions() {
+  prefs.begin("sliceoled", true);
+  radioControl = ENABLE_RADIO_CONTROL && prefs.getBool("vfo", false);
+  prefs.end();
+  Serial.printf("Knob tuning: %s\n", radioControl ? "on" : (ENABLE_RADIO_CONTROL ? "off (turn on on the setup page)" : "not in this build"));
+}
+
+bool setupRadioControl() { return ENABLE_RADIO_CONTROL && radioControl; }
+
+static void setVfo() {
+  if (!ENABLE_RADIO_CONTROL) {
+    server.send(400, "text/plain", "This firmware was built without knob tuning.");
+    return;
+  }
+  bool on = server.arg("on") == "1";
+  prefs.begin("sliceoled", false);
+  prefs.putBool("vfo", on);
+  prefs.end();
+  radioControl = on;
+  Serial.printf("Knob tuning turned %s on the setup page\n", on ? "on" : "off");
   server.send(200, "text/plain", "ok");
 }
 
@@ -341,6 +369,17 @@ normal Wi-Fi and open <b>http://sliceoled.local/</b> or the address shown on the
 <button class="ghost" id="forget" title="Go back to the built-in default">Forget saved</button>
 </div></div>
 
+<h2>Knob tuning (VFO mode)</h2>
+<div class="card" id="vfoCard"><label class="row" style="cursor:pointer">
+<span><span class="big">Let the knob tune the radio</span><br>
+<span class="muted" id="vfoState">Off</span></span>
+<input type="checkbox" id="vfo" style="flex:none;min-width:0;width:22px;height:22px;accent-color:var(--accent)"></label>
+<div class="muted" style="margin-top:8px" id="vfoHelp">Off: the display only reads the radio and can't change anything on it.
+On: tap the Radio screen and the knob tunes the slice shown, like a FlexControl. Tap the frequency to stop.
+It can only tune and change which slice is active. It never transmits, and never changes power, antennas or
+any other setting. Nothing is tuned while you transmit.</div>
+<div id="vmsg" class="msg"></div></div>
+
 <h2>Radios found on this network</h2>
 <div id="found"><div class="card muted">Listening...</div></div>
 <div class="muted">Radios announce themselves by broadcast, which usually stops at a router.
@@ -371,6 +410,10 @@ async function load(){
   $('wifiState').textContent={connected:'connected',connecting:'connecting...','not set':'choose a network below'}[s.wifiState]
     +({saved:'  ·  saved on this display',firmware:'  ·  built into the firmware'}[s.wifiSource]||'');
   $('wforget').disabled=s.wifiSource!=='saved';
+  if(!vfoBusy){
+    $('vfo').checked=!!s.vfo; $('vfo').disabled=!s.vfoBuilt;
+    $('vfoState').textContent=!s.vfoBuilt?'Not available: this firmware was built read-only':(s.vfo?'On: tap the Radio screen to tune':'Off: the display only reads the radio');
+  }
   if(s.apName&&!scanned){scanned=true;scan(false)}
   const box=$('found'); box.textContent='';
   if(!s.found.length){box.append(el('div','card muted','No radios heard yet.'));return}
@@ -444,6 +487,13 @@ $('wforget').onclick=async()=>{
   await fetch('/api/wifi/forget',{method:'POST'});
   $('wmsg').textContent='Removed. The display is restarting.';
 };
+let vfoBusy=false;
+$('vfo').onchange=async()=>{
+  vfoBusy=true; const on=$('vfo').checked;
+  let r; try{r=await fetch('/api/vfo',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'on='+(on?1:0)})}catch(e){}
+  $('vmsg').textContent=r&&r.ok?'':(r?await r.text():'Could not reach the display.');
+  vfoBusy=false; load();
+};
 $('f').onsubmit=e=>{e.preventDefault();use($('ip').value)};
 $('forget').onclick=()=>post('/api/forget','');
 load(); setInterval(load,2000);
@@ -459,6 +509,7 @@ void setupBegin() {
   server.on("/api/status", HTTP_GET, sendStatus);
   server.on("/api/radio", HTTP_POST, setRadio);
   server.on("/api/forget", HTTP_POST, forgetRadio);
+  server.on("/api/vfo", HTTP_POST, setVfo);
   server.on("/api/wifi", HTTP_POST, setWifi);
   server.on("/api/wifi/forget", HTTP_POST, forgetWifi);
   server.on("/api/scan", HTTP_GET, scanWifi);

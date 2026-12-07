@@ -2,7 +2,8 @@
 //
 // - Pings the radio to tell "powered off" from "on but idle".
 // - Connects to TCP 4992 as a non-GUI client (does not use a SmartSDR slot).
-//   Read-only unless ENABLE_RADIO_CONTROL is on; then only "slice tune" and
+//   Read-only unless knob tuning is turned on (setup page, and
+//   ENABLE_RADIO_CONTROL in the build); then only "slice tune" and
 //   "slice set <n> active=1" can be sent (see sendControl()).
 // - Follows slice, client, interlock (TX) and meter status messages.
 // - Receives meter values as VITA-49 UDP packets on FLEX_METER_PORT.
@@ -10,6 +11,7 @@
 
 #include "Flex.h"
 #include "config.h"
+#include "Setup.h"
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <math.h>
@@ -147,7 +149,8 @@ static void send(const char* cmd) {
 // ---- commands that change the radio ----
 // Every command that changes something goes through sendControl(), which only
 // lets through the few commands SliceOled is allowed to send, and nothing at
-// all unless ENABLE_RADIO_CONTROL is on. Their replies are matched up so a
+// all unless knob tuning is on (ENABLE_RADIO_CONTROL in the build and the
+// switch on the setup page). Their replies are matched up so a
 // refusal can be logged and shown.
 struct Pending { uint16_t seq; uint32_t ms; char cmd[40]; };
 static Pending pending[8];
@@ -166,7 +169,7 @@ static bool allowedControl(const char* cmd) {
 
 static bool sendControl(const char* cmd) {
 #if ENABLE_RADIO_CONTROL
-  if (!tcpUp || transmitting || !allowedControl(cmd)) return false;
+  if (!setupRadioControl() || !tcpUp || transmitting || !allowedControl(cmd)) return false;
   Pending* slot = &pending[0];                    // reuse the oldest entry
   for (auto& p : pending) if (p.ms < slot->ms) slot = &p;
   slot->seq = seq; slot->ms = millis(); if (!slot->ms) slot->ms = 1;
@@ -653,7 +656,7 @@ static const uint32_t TUNE_GAP_MS = 50;
 bool flexSliceLocked() { return shownIdx >= 0 && slices[shownIdx].locked; }
 
 bool flexCanTune() {
-  return ENABLE_RADIO_CONTROL && tcpUp && flex.state == FLEX_RX && !transmitting &&
+  return ENABLE_RADIO_CONTROL && setupRadioControl() && tcpUp && flex.state == FLEX_RX && !transmitting &&
          shownIdx >= 0 && !slices[shownIdx].locked;
 }
 
@@ -687,7 +690,7 @@ int flexOpenSlices() {
 
 bool flexNextSlice() {
   // A locked slice can't be tuned, but you can still move off it.
-  if (!ENABLE_RADIO_CONTROL || !tcpUp || flex.state != FLEX_RX || transmitting || shownIdx < 0) return false;
+  if (!ENABLE_RADIO_CONTROL || !setupRadioControl() || !tcpUp || flex.state != FLEX_RX || transmitting || shownIdx < 0) return false;
   for (int k = 1; k < MAX_SLICES; k++) {
     int i = (shownIdx + k) % MAX_SLICES;
     if (!slices[i].inUse) continue;

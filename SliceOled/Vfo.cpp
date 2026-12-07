@@ -9,6 +9,7 @@
 #include "Flex.h"
 #include "Knob.h"
 #include "config.h"
+#include "Setup.h"
 #include "Display_ST77916.h"
 #include <Preferences.h>
 
@@ -127,7 +128,7 @@ bool vfoKnob(int32_t clicks) {
 }
 
 bool vfoTouch(const TouchEvent& ev, bool onRadioScreen) {
-  if (!ENABLE_RADIO_CONTROL || ev.kind != TOUCH_TAP) return false;
+  if (!ENABLE_RADIO_CONTROL || !setupRadioControl() || ev.kind != TOUCH_TAP) return false;
   if (!active) {
     if (onRadioScreen && flex.state == FLEX_RX && flex.haveSlice) { enter(); return true; }
     return false;
@@ -149,6 +150,7 @@ bool vfoTouch(const TouchEvent& ev, bool onRadioScreen) {
 bool vfoLoop() {
   if (!active) return false;
   uint32_t now = millis();
+  if (!setupRadioControl()) { leave("knob tuning turned off"); return true; }
   if (flex.state == FLEX_TX) { lastUseMs = now; return false; }   // stay in VFO mode through a transmission
   if (flex.state != FLEX_RX || !flex.haveSlice) { leave("radio can't tune"); return true; }
   if (now - lastUseMs > VFO_IDLE_TIMEOUT_S * 1000UL) { leave("idle"); return true; }

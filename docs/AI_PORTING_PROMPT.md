@@ -33,8 +33,9 @@ anything.
 ## What to keep
 - Keep Flex.cpp, Flex.h, Setup.cpp and Setup.h unchanged. They are the FlexRadio API client
   (discovery, TCP 4992 status, VITA-49 meters on UDP) and the web setup page. They don't depend
-  on the screen. The client is read-only unless ENABLE_RADIO_CONTROL (config.h) is true; even
-  then it may only send "slice tune" and "slice set <n> active=1", through sendControl(), which
+  on the screen. The client is read-only unless the owner turns on "Knob tuning" on the setup
+  page (and ENABLE_RADIO_CONTROL in config.h is true, the default); even then it may only send
+  "slice tune" and "slice set <n> active=1", through sendControl(), which
   checks every command against that list. Don't add any other command that changes the radio.
 - Knob.cpp reads a rotary encoder (the Waveshare knob pulses one pin per click; normal quadrature encoders work too); change only its pins if you have one.
   Touch.cpp is for this board's CST816 touch chip (I2C 11/12, INT 9, RST 10): replace it for a

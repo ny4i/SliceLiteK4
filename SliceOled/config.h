@@ -17,11 +17,14 @@
 #define FLEX_METER_PORT  4993
 
 // ---- Knob tuning (VFO mode), like a FlexControl ----
-// false (the default): SliceOled is a read-only display and never sends the
-// radio anything that changes it. true: tap the Radio screen to enter VFO mode
-// and the knob tunes the slice shown. The only commands it can then send are
-// "slice tune" and "slice set <n> active=1".
-#define ENABLE_RADIO_CONTROL  false
+// true (the default): knob tuning can be turned on with the "Knob tuning"
+// switch on the display's web setup page. It starts OFF, and while it is off
+// SliceOled is a read-only display that never sends the radio anything that
+// changes it. When it is on, tap the Radio screen to enter VFO mode and the
+// knob tunes the slice shown; the only commands it can send are "slice tune"
+// and "slice set <n> active=1".
+// false: a strictly read-only build; the setup page can't turn tuning on.
+#define ENABLE_RADIO_CONTROL  true
 
 // Leave VFO mode after this many seconds without a knob turn or tap.
 #define VFO_IDLE_TIMEOUT_S  20

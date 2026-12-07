@@ -6,6 +6,11 @@
 #define SETUP_HOSTNAME "sliceoled"
 
 void setupLoadRadio(const char* defaultIp);   // at boot: saved IP, else defaultIp
+void setupLoadOptions();                      // at boot: the knob tuning switch
+
+// Knob tuning (VFO mode): off until the owner turns it on on the setup page
+// (and never on in a build with ENABLE_RADIO_CONTROL false). Saved in flash.
+bool setupRadioControl();
 void setupBegin();                            // after Wi-Fi connects (safe to repeat)
 void setupLoop();                             // every loop
 

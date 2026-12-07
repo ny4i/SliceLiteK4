@@ -3,8 +3,8 @@
 #include "Touch.h"
 
 // VFO mode: the knob tunes the slice shown, like a FlexControl.
-// Tap the Radio screen to enter, tap the frequency to leave. Only with
-// ENABLE_RADIO_CONTROL in config.h; otherwise taps do nothing.
+// Tap the Radio screen to enter, tap the frequency to leave. Only when knob
+// tuning is turned on on the setup page; otherwise taps do nothing.
 
 void vfoBegin();                       // load the saved step size
 bool vfoActive();

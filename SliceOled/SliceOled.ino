@@ -12,12 +12,12 @@
 // When the radio starts transmitting while the Setup screen is showing, the
 // display jumps to the Radio screen; the other screens stay where they are.
 //
-// VFO mode (only with ENABLE_RADIO_CONTROL in config.h): tap the Radio
-// screen and the knob tunes the slice shown, like a FlexControl; tap the
-// frequency to go back. See Vfo.cpp.
+// VFO mode (once "Knob tuning" is turned on on the setup page): tap the
+// Radio screen and the knob tunes the slice shown, like a FlexControl; tap
+// the frequency to go back. See Vfo.cpp.
 //
 // The radio connection is a non-GUI API client, so it never takes a SmartSDR
-// slot. It is read-only unless ENABLE_RADIO_CONTROL is on; then it may only
+// slot. It is read-only unless knob tuning is turned on; then it may only
 // tune the slice shown and make a slice active.
 //
 // Settings: config.h    Wi-Fi and optional radio IP: secrets.h (optional)
@@ -132,6 +132,7 @@ void setup() {
   setupLoadWifi(WIFI_SSID, WIFI_PASS);   // saved on the display, else secrets.h
   uiSplash("Connecting to Wi-Fi", setupWifiSsid());
   setupLoadRadio(FLEX_IP);       // saved choice from the web page, else FLEX_IP
+  setupLoadOptions();            // knob tuning switch (off until turned on on the web page)
 
   knobBegin();
   vfoBegin();
