@@ -86,6 +86,7 @@ void loop() {
   } else if (!connected && wasConnected) {
     Serial.println("Wi-Fi lost");
     flexWifiLost();
+    lastWifiTry = now;            // let auto-reconnect work before nudging
     dirty = true;
   }
   if (!connected && now - lastWifiTry > 30000) {   // nudge if auto-reconnect stalls

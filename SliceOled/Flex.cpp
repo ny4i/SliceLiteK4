@@ -34,8 +34,6 @@ static volatile uint32_t lastPingOkMs = 0;
 static volatile bool everPinged = false;
 
 static void onPingOk(esp_ping_handle_t, void*) { lastPingOkMs = millis(); everPinged = true; }
-static volatile uint32_t pingFails = 0;
-static void onPingTimeout(esp_ping_handle_t, void*) { pingFails++; }
 
 static void startPing() {
   if (pingHdl) return;
@@ -48,7 +46,6 @@ static void startPing() {
   cfg.timeout_ms = 1500;
   esp_ping_callbacks_t cbs = {};
   cbs.on_ping_success = onPingOk;
-  cbs.on_ping_timeout = onPingTimeout;
   esp_err_t e = esp_ping_new_session(&cfg, &cbs, &pingHdl);
   if (e == ESP_OK) e = esp_ping_start(pingHdl);
   else pingHdl = nullptr;
@@ -75,6 +72,7 @@ struct Slice {
   char letter = 'A';
   char mode[8] = "";
   double freq = 0;
+  uint32_t owner = 0;            // client_handle of the SmartSDR that owns the slice
 };
 static const int MAX_SLICES = 8;
 static Slice slices[MAX_SLICES];
@@ -83,6 +81,7 @@ static float levelDbm[MAX_SLICES];
 static const int MAX_CLIENTS = 8;
 static uint32_t clients[MAX_CLIENTS];
 static char clientStation[MAX_CLIENTS][24];
+static bool clientGui[MAX_CLIENTS];      // a SmartSDR-type (GUI) client, not CAT / DAX / utilities
 
 static bool transmitting = false;
 
@@ -102,7 +101,7 @@ static int meterCount = 0;
 static void resetModel() {
   for (auto& s : slices) s = Slice();
   for (auto& l : levelDbm) l = NAN;
-  for (int i = 0; i < MAX_CLIENTS; i++) { clients[i] = 0; clientStation[i][0] = 0; }
+  for (int i = 0; i < MAX_CLIENTS; i++) { clients[i] = 0; clientStation[i][0] = 0; clientGui[i] = false; }
   meterCount = 0;
   transmitting = false;
   flex.haveSlice = false;
@@ -151,6 +150,7 @@ static void handleSlice(const char* msg) {         // "slice 0 in_use=1 RF_frequ
   if (kv(msg, "mode", v, sizeof(v))) strlcpy(s.mode, v, sizeof(s.mode));
   if (kv(msg, "active", v, sizeof(v))) s.active = atoi(v) != 0;
   if (kv(msg, "tx", v, sizeof(v))) s.tx = atoi(v) != 0;
+  if (kv(msg, "client_handle", v, sizeof(v))) s.owner = strtoul(v, nullptr, 16);
   if (kv(msg, "index_letter", v, sizeof(v)) && v[0]) s.letter = v[0];
   else if (s.letter == 'A' && idx > 0) s.letter = 'A' + idx;
 }
@@ -166,14 +166,17 @@ static void handleClient(const char* msg) {        // "client 0x1234ABCD connect
     if (clients[i] == 0 && freeSlot < 0) freeSlot = i;
   }
   if (gone) {
-    if (slot >= 0) { clients[slot] = 0; clientStation[slot][0] = 0; }
+    if (slot >= 0) { clients[slot] = 0; clientStation[slot][0] = 0; clientGui[slot] = false; }
     return;
   }
-  if (!conn) return;
+  if (!conn && slot < 0) return;
   if (slot < 0) slot = freeSlot;
   if (slot < 0) return;
   clients[slot] = h;
-  char v[24];
+  char v[40];
+  // Only SmartSDR-type (GUI) clients carry a client_id; CAT, DAX, loggers and
+  // other displays like this one do not, so they don't count as an operator.
+  if (kv(msg, "client_id", v, sizeof(v)) && v[0]) clientGui[slot] = true;
   if (kv(msg, "station", v, sizeof(v)) && v[0]) strlcpy(clientStation[slot], v, sizeof(clientStation[slot]));
 }
 
@@ -219,7 +222,6 @@ static void handleMeter(const char* msg) {
     for (int i = 0; i < meterCount; i++) if (meters[i].id == id) { meters[i] = meters[--meterCount]; break; }
     return;
   }
-  uint16_t touched[16]; int nt = 0;
   while (*p) {
     const char* end = strchr(p, '#');
     size_t len = end ? (size_t)(end - p) : strlen(p);
@@ -237,16 +239,23 @@ static void handleMeter(const char* msg) {
           if (!strcmp(key, "src")) strlcpy(m->src, val, sizeof(m->src));
           else if (!strcmp(key, "nam")) strlcpy(m->nam, val, sizeof(m->nam));
           else if (!strcmp(key, "num")) m->num = (int)strtol(val, nullptr, 0);
-          bool seen = false;
-          for (int i = 0; i < nt; i++) if (touched[i] == id) seen = true;
-          if (!seen && nt < 16) touched[nt++] = id;
         }
       }
     }
     if (!end) break;
     p = end + 1;
   }
-  for (int i = 0; i < nt; i++) { MeterDef* m = meterById(touched[i], false); if (m) classify(*m); }
+  // Classify, then forget fully described meters we don't display, so the
+  // table only holds the few we need however many meters the radio has.
+  for (int i = 0; i < meterCount; ) {
+    MeterDef& m = meters[i];
+    uint8_t was = m.kind;
+    classify(m);
+    if (m.kind != M_OTHER && m.kind != was)
+      Serial.printf("Flex: meter %u = %s-%d %s\n", m.id, m.src, m.num, m.nam);
+    if (m.kind == M_OTHER && m.src[0] && m.nam[0] && m.num >= 0) meters[i] = meters[--meterCount];
+    else i++;
+  }
 }
 
 // ---- TX power meter full scale ----
@@ -278,8 +287,10 @@ static void handleInfo(const char* body) {       // model="AU-520",...,name="F4-
   char v[24];
   if (kv(body, "model", v, sizeof(v))) strlcpy(flex.model, v, sizeof(flex.model));
   if (kv(body, "name", v, sizeof(v)) && !flex.nickname[0]) strlcpy(flex.nickname, v, sizeof(flex.nickname));
-  if (kv(body, "serial", v, sizeof(v)) && v[0]) strlcpy(radioSerial, v, sizeof(radioSerial));
+  if ((kv(body, "chassis_serial", v, sizeof(v)) || kv(body, "serial", v, sizeof(v))) && v[0])
+    strlcpy(radioSerial, v, sizeof(radioSerial));
   updateFullScale();
+  Serial.printf("Flex: %s serial %s, power scale %.0f W\n", flex.model, radioSerial[0] ? radioSerial : "?", flex.powerFullScaleW);
 }
 
 static void handleLine(char* line) {
@@ -312,6 +323,16 @@ static void handleLine(char* line) {
     default:
       return;
   }
+}
+
+// Length of the "S<handle>|meter " prefix if line[0..n) is a meter status line, else 0.
+static size_t meterPrefixLen(const char* l, size_t n) {
+  if (n < 2 || l[0] != 'S') return 0;
+  const char* bar = (const char*)memchr(l, '|', n);
+  if (!bar) return 0;
+  size_t pre = (size_t)(bar - l) + 7;
+  if (pre > n || strncmp(bar + 1, "meter ", 6)) return 0;
+  return pre;
 }
 
 // ---- VITA-49 meter packets ----
@@ -404,10 +425,10 @@ static void dropTcp(const char* why) {
   resetModel();
 }
 
-static void tryConnect() {
+static void tryConnect(int timeoutMs) {
   lastConnectTry = millis();
   Serial.printf("Flex: connecting to %s:4992\n", radioIp);
-  if (!tcp.connect(radioIp, 4992, 2000)) {
+  if (!tcp.connect(radioIp, 4992, timeoutMs)) {
     Serial.println("Flex: API connection refused");
     connectFailed = true;
     return;
@@ -430,7 +451,8 @@ static void tryConnect() {
 }
 
 void flexBegin() {
-  if (!begun) { beginMs = millis(); begun = true; }
+  beginMs = millis();                             // fresh grace period after every (re)connect
+  begun = true;
   mudp.stop();
   mudp.begin(FLEX_METER_PORT);
   dudp.stop();
@@ -464,13 +486,13 @@ static FlexState computeState() {
   if (!radioIp[0]) return FLEX_NO_RADIO;
   if (tcpUp) {
     bool operatorOn = false;
-    for (int i = 0; i < MAX_CLIENTS; i++) if (clients[i]) operatorOn = true;
+    for (int i = 0; i < MAX_CLIENTS; i++) if (clients[i] && clientGui[i]) operatorOn = true;
     for (auto& s : slices) if (s.inUse) operatorOn = true;
     if (!operatorOn) return FLEX_STANDBY;
     return transmitting ? FLEX_TX : FLEX_RX;
   }
   if (pingRecentlyOk()) return connectFailed ? FLEX_NO_API : FLEX_CHECKING;
-  if (!everPinged && millis() - beginMs < 8000) return FLEX_CHECKING;
+  if (millis() - beginMs < 8000) return FLEX_CHECKING;   // give ping a chance first
   return FLEX_OFF;
 }
 
@@ -486,8 +508,12 @@ static void pickSlice() {
   strlcpy(flex.mode, s.mode, sizeof(flex.mode));
   flex.freqMHz = s.freq;
   flex.sDbm = levelDbm[pick];
+  // Station name of the SmartSDR that owns this slice; else the first GUI client.
   flex.station[0] = 0;
-  for (int i = 0; i < MAX_CLIENTS; i++) if (clients[i] && clientStation[i][0]) { strlcpy(flex.station, clientStation[i], sizeof(flex.station)); break; }
+  int ci = -1;
+  for (int i = 0; i < MAX_CLIENTS && ci < 0; i++) if (s.owner && clients[i] == s.owner && clientStation[i][0]) ci = i;
+  for (int i = 0; i < MAX_CLIENTS && ci < 0; i++) if (clients[i] && clientGui[i] && clientStation[i][0]) ci = i;
+  if (ci >= 0) strlcpy(flex.station, clientStation[ci], sizeof(flex.station));
 }
 
 bool flexLoop() {
@@ -496,24 +522,49 @@ bool flexLoop() {
   uint32_t now = millis();
   bool wifi = WiFi.status() == WL_CONNECTED;
 
-  // Try the API when ping answers; also every 20 s without it, in case ping is blocked.
-  if (wifi && radioIp[0] && !tcpUp && (lastConnectTry == 0 || now - lastConnectTry > (pingRecentlyOk() ? 5000u : 20000u)))
-    tryConnect();
+  // Try the API when ping answers. A connect attempt blocks for up to 2 s, so
+  // without a ping answer only try (every 20 s) if this radio has never
+  // answered ping - i.e. ping may be blocked - not when it has simply gone off.
+  bool pingOk = pingRecentlyOk();
+  if (wifi && radioIp[0] && !tcpUp && (pingOk || !everPinged) &&
+      (lastConnectTry == 0 || now - lastConnectTry > (pingOk ? 5000u : 20000u)))
+    tryConnect(pingOk ? 2000 : 1000);           // a radio on the LAN answers well within 1 s
 
   now = millis();                                 // tryConnect() may have taken a while
   if (tcpUp) {
     static char line[4096];
     static size_t n = 0;
-    static bool overflow = false;
-    int budget = 4096;                            // don't starve the display
-    while (tcp.available() && budget-- > 0) {
-      char c = tcp.read();
-      if (c == '\n' || c == '\r') {
-        if (n) { line[n] = 0;   // an over-long line is parsed as far as it fits
-        handleLine(line); changed = true; }
-        n = 0; overflow = false;
-      } else if (n < sizeof(line) - 1) line[n++] = c;
-      else overflow = true;
+    static uint8_t chunk[512];
+    int budget = 8192;                            // bytes per loop: don't starve the display
+    int avail;
+    while (budget > 0 && (avail = tcp.available()) > 0) {
+      int r = tcp.read(chunk, min(min(avail, (int)sizeof(chunk)), budget));
+      if (r <= 0) break;
+      budget -= r;
+      for (int k = 0; k < r; k++) {
+        char c = (char)chunk[k];
+        if (c == '\n' || c == '\r') {
+          if (n) { line[n] = 0; handleLine(line); changed = true; }
+          n = 0;
+          continue;
+        }
+        if (n >= sizeof(line) - 1) {
+          // Line full. A long meter list is handed over in pieces, cut after the
+          // last complete '#' field, so no meter definitions are lost. Any other
+          // over-long line is parsed as far as it fits.
+          size_t pre = meterPrefixLen(line, n);
+          line[n] = 0;
+          char* h = pre ? strrchr(line + pre, '#') : nullptr;
+          if (h) {
+            size_t keep = n - (size_t)(h + 1 - line);
+            *h = 0;
+            handleLine(line);
+            memmove(line + pre, h + 1, keep);
+            n = pre + keep;
+          }
+        }
+        if (n < sizeof(line) - 1) line[n++] = c;
+      }
     }
     if (!tcp.connected()) dropTcp("closed by radio");
     else if ((int32_t)(millis() - lastRxMs) > 15000) dropTcp("no data for 15 s");
