@@ -13,6 +13,7 @@ void setupLoop();                             // every loop
 // from secrets.h. With neither, the display starts its own setup network.
 void setupLoadWifi(const char* fwSsid, const char* fwPass);   // at boot
 bool setupHaveWifi();
+bool setupTakeJoinRequest();                  // true once after new details are saved on the page
 const char* setupWifiSsid();
 const char* setupWifiPass();
 void setupStartAp();                          // open "SliceOled-XXXX" network + captive setup page

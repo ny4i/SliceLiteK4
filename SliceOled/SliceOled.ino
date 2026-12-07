@@ -106,6 +106,13 @@ void loop() {
     lastWifiTry = now;            // let auto-reconnect work before nudging
     dirty = true;
   }
+  if (setupTakeJoinRequest()) {  // new details saved on the setup page
+    Serial.printf("Wi-Fi: joining '%s'\n", setupWifiSsid());
+    WiFi.mode(setupApActive() ? WIFI_AP_STA : WIFI_STA);
+    WiFi.disconnect();
+    WiFi.begin(setupWifiSsid(), setupWifiPass());
+    lastWifiTry = now;            // give it 30 s before any nudge
+  }
   if (!connected && setupHaveWifi() && now - lastWifiTry > 30000) {   // nudge if auto-reconnect stalls
     WiFi.disconnect();
     WiFi.begin(setupWifiSsid(), setupWifiPass());

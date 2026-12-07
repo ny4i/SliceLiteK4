@@ -18,10 +18,60 @@ static DNSServer dns;
 static bool apOn = false;
 static char apName[24] = "";
 static uint32_t pendingConnectMs = 0, pendingRestartMs = 0;
+static bool joinRequested = false;
+static volatile uint8_t lastFailReason = 0;      // last station disconnect reason (0 = none)
+static volatile bool reasonLogged = true;
+
+static const char* failText(uint8_t r) {
+  switch (r) {
+    case 0:   return "";
+    case 2: case 15: case 202: case 204:
+      return "Wrong password?";
+    case 201: case 210: case 211: case 212:
+      return "Network not found. Is it a 2.4 GHz network, and in range?";
+    default:  return "Could not join the network.";
+  }
+}
 
 static bool unset(const char* s) { return !s || !*s || !strcmp(s, "your-network-name"); }
 
+// Networks from the last scan, as a JSON array, so the page gets a list at once.
+static String netsJson = "[]";
+static bool scanBusy = false;
+
+static void jsonStr(String& out, const char* s);
+static void collectScan(int n) {
+  String j = "[";
+  int shown = 0;
+  for (int i = 0; i < n && shown < 25; i++) {
+    String name = WiFi.SSID(i);
+    if (!name.length()) continue;
+    bool dup = false;                               // same name seen with a stronger signal
+    for (int k = 0; k < n; k++)
+      if (k != i && WiFi.SSID(k) == name && (WiFi.RSSI(k) > WiFi.RSSI(i) || (WiFi.RSSI(k) == WiFi.RSSI(i) && k < i))) { dup = true; break; }
+    if (dup) continue;
+    if (shown++) j += ',';
+    j += "{\"ssid\":"; jsonStr(j, name.c_str());
+    j += ",\"rssi\":"; j += String(WiFi.RSSI(i));
+    j += ",\"open\":"; j += WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "true" : "false";
+    j += '}';
+  }
+  j += "]";
+  netsJson = j;
+  WiFi.scanDelete();
+  Serial.printf("Wi-Fi scan: %d networks\n", shown);
+}
+
 void setupLoadWifi(const char* fwSsid, const char* fwPass) {
+  static bool hooked = false;
+  if (!hooked) {
+    hooked = true;
+    WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+      lastFailReason = info.wifi_sta_disconnected.reason;
+      reasonLogged = false;
+    }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+    WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t) { lastFailReason = 0; }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
+  }
   prefs.begin("sliceoled", true);
   wifiSsid = prefs.getString("wssid", "");
   wifiPass = prefs.getString("wpass", "");
@@ -32,6 +82,12 @@ void setupLoadWifi(const char* fwSsid, const char* fwPass) {
 }
 
 bool setupHaveWifi() { return wifiSsid.length() > 0; }
+bool setupTakeJoinRequest() {
+  bool r = joinRequested;
+  joinRequested = false;
+  if (r) lastFailReason = 0;                      // fresh attempt: forget the old reason
+  return r;
+}
 const char* setupWifiSsid() { return wifiSsid.c_str(); }
 const char* setupWifiPass() { return wifiPass.c_str(); }
 bool setupApActive() { return apOn; }
@@ -44,7 +100,12 @@ void setupStartAp() {
   if (apOn) return;
   uint64_t mac = ESP.getEfuseMac();
   snprintf(apName, sizeof(apName), "SliceOled-%02X%02X", (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
-  WiFi.mode(setupHaveWifi() ? WIFI_AP_STA : WIFI_AP);
+  // AP + station: the station side is needed to scan for networks (and to keep
+  // trying the home network). Scan once now, before any phone has joined, so
+  // the setup page has a list straight away.
+  WiFi.mode(WIFI_AP_STA);
+  int n = WiFi.scanNetworks(false);
+  if (n >= 0) collectScan(n);
   WiFi.softAP(apName);
   delay(100);
   dns.setErrorReplyCode(DNSReplyCode::NoError);
@@ -122,6 +183,7 @@ static void sendStatus() {
   jsonKV(j, "wifiSource", wifiSource.c_str());
   jsonKV(j, "wifiState", WiFi.status() == WL_CONNECTED ? "connected" : (setupHaveWifi() ? "connecting" : "not set"));
   jsonKV(j, "apName", apOn ? apName : "");
+  jsonKV(j, "wifiError", WiFi.status() == WL_CONNECTED ? "" : failText(lastFailReason));
   char num[24];
   snprintf(num, sizeof(num), "%.1f", flex.sDbm);
   j += "\"sDbm\":\""; j += num; j += "\",";
@@ -195,6 +257,7 @@ static void setWifi() {
     server.send(400, "text/plain", "Wi-Fi passwords are 8 to 63 characters (or empty for an open network).");
     return;
   }
+  if (pendingConnectMs) { server.send(200, "text/plain", "ok"); return; }   // double tap
   prefs.begin("sliceoled", false);
   prefs.putString("wssid", ssid);
   prefs.putString("wpass", pass);
@@ -215,24 +278,15 @@ static void forgetWifi() {
 
 static void scanWifi() {
   int n = WiFi.scanComplete();
-  if (n == WIFI_SCAN_FAILED) { WiFi.scanNetworks(true); n = WIFI_SCAN_RUNNING; }
-  if (n == WIFI_SCAN_RUNNING) { server.send(200, "application/json", "{\"scanning\":true}"); return; }
-  String j = "{\"scanning\":false,\"networks\":[";
-  int shown = 0;
-  for (int i = 0; i < n && shown < 25; i++) {
-    String name = WiFi.SSID(i);
-    if (!name.length()) continue;
-    bool dup = false;
-    for (int k = 0; k < i; k++) if (WiFi.SSID(k) == name && WiFi.RSSI(k) >= WiFi.RSSI(i)) { dup = true; break; }
-    if (dup) continue;
-    if (shown++) j += ',';
-    j += "{\"ssid\":"; jsonStr(j, name.c_str());
-    j += ",\"rssi\":"; j += String(WiFi.RSSI(i));
-    j += ",\"open\":"; j += WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "true" : "false";
-    j += '}';
+  if (scanBusy && n >= 0) { collectScan(n); scanBusy = false; }
+  else if (scanBusy && n == WIFI_SCAN_FAILED) scanBusy = false;
+  if (server.hasArg("fresh") && !scanBusy) {
+    WiFi.scanDelete();
+    scanBusy = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
   }
-  j += "]}";
-  WiFi.scanDelete();
+  String j = "{\"scanning\":";
+  j += scanBusy ? "true" : "false";
+  j += ",\"networks\":"; j += netsJson; j += '}';
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", j);
 }
@@ -254,6 +308,8 @@ button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--ac
 button.ghost{background:transparent;color:var(--accent)}button:disabled{opacity:.5;cursor:default}
 input{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);flex:1;min-width:180px}
 .tag{display:inline-block;font-size:.8rem;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);margin-left:6px}
+.net{display:flex;justify-content:space-between;width:100%;margin-top:6px;background:transparent;color:var(--text);border:1px solid var(--line);text-align:left}
+.net.sel{border-color:var(--accent);color:var(--accent)}
 .cur{border-color:var(--accent)}#msg,.msg{min-height:1.4em;color:var(--warn);margin-top:6px}
 </style></head><body><main>
 <h1>SliceOled setup</h1>
@@ -269,11 +325,13 @@ normal Wi-Fi and open <b>http://sliceoled.local/</b> or the address shown on the
 <button class="ghost" id="wforget" title="Remove the Wi-Fi details saved on the display">Forget Wi-Fi</button>
 </div>
 <form id="wf" style="margin-top:12px">
-<div class="row"><input id="ssid" list="nets" placeholder="Wi-Fi network name" autocomplete="off">
+<div class="row"><input id="ssid" placeholder="Wi-Fi network name" autocomplete="off">
 <button type="button" class="ghost" id="scan">Find networks</button></div>
-<datalist id="nets"></datalist>
-<div class="row" style="margin-top:8px"><input id="pass" type="password" placeholder="Wi-Fi password" autocomplete="off">
+<div id="nets"></div>
+<div class="row" style="margin-top:8px"><input id="pass" type="password" placeholder="Wi-Fi password" autocomplete="off"
+ autocapitalize="off" autocorrect="off" spellcheck="false">
 <button>Save and connect</button></div>
+<label class="muted" style="display:block;margin-top:6px"><input type="checkbox" id="showpw" style="flex:none;min-width:0;width:auto;margin-right:6px">Show password</label>
 <div class="muted" style="margin-top:6px">2.4 GHz networks only. Saved on the display.</div>
 </form><div id="wmsg" class="msg"></div></div>
 
@@ -313,7 +371,7 @@ async function load(){
   $('wifiState').textContent={connected:'connected',connecting:'connecting...','not set':'choose a network below'}[s.wifiState]
     +({saved:'  ·  saved on this display',firmware:'  ·  built into the firmware'}[s.wifiSource]||'');
   $('wforget').disabled=s.wifiSource!=='saved';
-  if(s.apName&&!scanned){scanned=true;scan()}
+  if(s.apName&&!scanned){scanned=true;scan(false)}
   const box=$('found'); box.textContent='';
   if(!s.found.length){box.append(el('div','card muted','No radios heard yet.'));return}
   for(const r of s.found){
@@ -329,25 +387,57 @@ async function load(){
   }
 }
 let scanned=false;
-async function scan(){
+function showNets(list){
+  const box=$('nets');box.textContent='';
+  for(const n of list){
+    const b=el('button','net'+(n.ssid===$('ssid').value?' sel':''));b.type='button';
+    b.append(el('span',null,n.ssid),el('span','muted',(n.rssi>-60?'strong':n.rssi>-75?'good':'weak')+(n.open?', open':'')));
+    b.onclick=()=>{$('ssid').value=n.ssid;showNets(list);$('pass').focus()};
+    box.append(b);
+  }
+  $('wmsg').textContent=list.length?'':'No networks found. Tap Find networks to look again.';
+  $('wmsg').style.color='';
+}
+async function scan(fresh){
   $('scan').disabled=true;$('scan').textContent='Searching...';
-  for(let i=0;i<15;i++){
-    let r; try{r=await (await fetch('/api/scan')).json()}catch(e){break}
-    if(!r.scanning){
-      const dl=$('nets');dl.textContent='';
-      for(const n of r.networks){const o=document.createElement('option');o.value=n.ssid;o.label=n.rssi+' dBm'+(n.open?', open':'');dl.append(o)}
-      $('wmsg').textContent=r.networks.length?'':'No networks found.';break}
+  let url='/api/scan'+(fresh?'?fresh=1':'');
+  for(let i=0;i<20;i++){
+    let r; try{r=await (await fetch(url)).json()}catch(e){break}
+    if(r.networks.length||!r.scanning)showNets(r.networks);
+    if(!r.scanning)break;
+    url='/api/scan';
     await new Promise(z=>setTimeout(z,1000));
   }
   $('scan').disabled=false;$('scan').textContent='Find networks';
 }
-$('scan').onclick=scan;
+$('scan').onclick=()=>scan(true);
+$('showpw').onchange=()=>{$('pass').type=$('showpw').checked?'text':'password'};
+function wsay(t,ok){$('wmsg').textContent=t;$('wmsg').style.color=ok?'var(--accent)':''}
+let joining=false;
 $('wf').onsubmit=async e=>{
   e.preventDefault();
-  const body='ssid='+encodeURIComponent($('ssid').value)+'&pass='+encodeURIComponent($('pass').value);
-  const r=await fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
-  $('wmsg').textContent=r.ok?'Saved. The display is joining '+$('ssid').value+'. Its new address will show on the display.':await r.text();
-  $('wmsg').style.color=r.ok?'var(--accent)':'';
+  if(joining)return;
+  const ssid=$('ssid').value, btn=$('wf').querySelector('button:not([type])');
+  const body='ssid='+encodeURIComponent(ssid)+'&pass='+encodeURIComponent($('pass').value);
+  let r; try{r=await fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body})}
+  catch(e){wsay('Could not reach the display. Check this phone is still on its Wi-Fi.');return}
+  if(!r.ok){wsay(await r.text());return}
+  joining=true;btn.disabled=true;btn.textContent='Saved';
+  wsay('Saved. Joining '+ssid+'... This phone may drop off the display\'s Wi-Fi for a moment.',true);
+  const t0=Date.now();
+  while(true){
+    await new Promise(z=>setTimeout(z,2000));
+    let s=null; try{s=await (await fetch('/api/status')).json()}catch(e){}
+    const secs=Math.round((Date.now()-t0)/1000);
+    if(s&&s.wifiState==='connected'&&s.display&&s.display!=='0.0.0.0'){
+      wsay('Connected to '+ssid+'. On your normal Wi-Fi, the display is at http://'+s.display+'/ (or http://sliceoled.local/). Put this phone back on your normal Wi-Fi and open that address.',true);
+      break;
+    }
+    if(s&&s.wifiError&&secs>=8){wsay('Could not join '+ssid+': '+s.wifiError+' Check it (tick Show password) and save again.');break}
+    if(secs>40){wsay('Still trying to join '+ssid+'. Check the password and that it is a 2.4 GHz network, then save again.');break}
+    wsay((s?'Joining ':'Waiting for the display... joining ')+ssid+' ('+secs+' s)',true);
+  }
+  joining=false;btn.disabled=false;btn.textContent='Save and connect';
 };
 $('wforget').onclick=async()=>{
   if(!confirm('Remove the saved Wi-Fi details? The display will restart.'))return;
@@ -389,15 +479,16 @@ void setupBegin() {
 }
 
 void setupLoop() {
+  if (!reasonLogged) {
+    reasonLogged = true;
+    if (lastFailReason) Serial.printf("Wi-Fi: join failed, reason %u %s\n", lastFailReason, failText(lastFailReason));
+  }
   if (apOn) dns.processNextRequest();
   if (serverStarted) server.handleClient();
   uint32_t now = millis();
   if (pendingConnectMs && (int32_t)(now - pendingConnectMs) >= 0) {
     pendingConnectMs = 0;
-    Serial.printf("Wi-Fi: joining '%s'\n", wifiSsid.c_str());
-    WiFi.mode(apOn ? WIFI_AP_STA : WIFI_STA);
-    WiFi.disconnect();
-    WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+    joinRequested = true;                         // the main loop joins and restarts its retry timer
   }
   if (pendingRestartMs && (int32_t)(now - pendingRestartMs) >= 0) ESP.restart();
 }

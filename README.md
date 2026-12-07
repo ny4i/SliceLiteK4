@@ -150,15 +150,31 @@ makes its own Wi-Fi network for setup and shows **Wi-Fi setup** on the screen.
    **SliceOled-** followed by four letters and numbers, and has no password.
 2. The setup page usually opens by itself. If it doesn't, open a browser and go to
    **http://192.168.4.1**.
-3. Under **Wi-Fi**, tap **Find networks**, choose your network (2.4 GHz only), type its password and
-   tap **Save and connect**.
-4. The display joins your network and shows its new address. About a minute later its setup
-   network closes. Put your phone back on your normal Wi-Fi.
-5. Open **http://sliceoled.local/** (or the address on the display) to choose the radio. See
-   [Choosing the radio](#choosing-the-radio).
+3. Under **Wi-Fi**, the networks the display can hear are listed with their signal strength. Tap
+   yours (2.4 GHz only; tap **Find networks** to look again), type its password and tap
+   **Save and connect** once. Tick **Show password** to check what you typed: phone keyboards
+   like to capitalise the first letter or add a space.
+4. Keep the page open. It counts the seconds while the display joins, then shows the display's
+   new address, for example `http://192.168.1.142/`. Your phone may drop off the display's
+   network for a moment while it switches over; the page carries on when it's back.
+5. About a minute after joining, the display closes its setup network. Put your phone back on
+   your normal Wi-Fi and open **http://sliceoled.local/** (or the address on the display) to
+   choose the radio. See [Choosing the radio](#choosing-the-radio).
 
-To change networks later, use the same **Wi-Fi** section on the setup page. **Forget Wi-Fi**
-removes the saved details and restarts the display.
+If it can't join, the page says why within about ten seconds:
+
+| The page says | What to do |
+|---|---|
+| **Wrong password?** | Tick **Show password**, correct it and save again. |
+| **Network not found** | The network is 5 GHz only, or out of range. Choose a 2.4 GHz network, or move the display closer. |
+| **Still trying to join** | Check the password and network, then save again. |
+
+If it never manages to join, the display keeps its setup network open, so you can always get back
+to the page and try again.
+
+To change networks later, use the same **Wi-Fi** section on the setup page (on your normal network,
+at http://sliceoled.local/). **Forget Wi-Fi** removes the saved details and restarts the display.
+Updating the firmware keeps the saved Wi-Fi and radio choice.
 
 ---
 
@@ -297,6 +313,8 @@ Open `SliceOled/config.h` to change these, then upload again:
 | Screen stays black | Check that **PSRAM** is **OPI PSRAM** and **USB CDC On Boot** is **Enabled**, then upload again. |
 | Stuck on "Connecting to Wi-Fi" | Check the Wi-Fi name and password (they're case-sensitive), and make sure the network is 2.4 GHz. After 45 seconds the display starts its own setup network so you can fix them: see [Setting up Wi-Fi](#setting-up-wi-fi). |
 | Screen shows **Wi-Fi setup** | It has no Wi-Fi details, or couldn't join its network. Follow [Setting up Wi-Fi](#setting-up-wi-fi). |
+| Setup page says **Wrong password?** | Tick **Show password**, fix the password and save again. Passwords are case-sensitive. |
+| No networks listed on the setup page | Tap **Find networks** and wait a few seconds. Only 2.4 GHz networks show up. |
 | Phone joined SliceOled-XXXX but no page opened | Open a browser and go to **http://192.168.4.1**. Some phones need mobile data turned off while you do this. |
 | **Radio off** but the radio is on | The display can't reach that IP. Check the IP on the setup page, and that the display and radio can reach each other (same network, or routed between subnets). |
 | **Standby** while SmartSDR is running | SmartSDR is connected to a different radio than the one the display is watching. Check the setup page. |
@@ -330,7 +348,7 @@ readable.
 | File | What it does | Depends on the screen? |
 |---|---|---|
 | `Flex.cpp` / `Flex.h` | FlexRadio API client: discovery, connection, slice and meter parsing | **No**, works on any ESP32 |
-| `Setup.cpp` / `Setup.h` | The web setup page and saved radio choice | **No** |
+| `Setup.cpp` / `Setup.h` | The web setup page, the saved radio and Wi-Fi choices, and the `SliceOled-XXXX` Wi-Fi setup network | **No** |
 | `SliceOled.ino` | Wi-Fi, the knob and the main loop | A little (knob pins) |
 | `UI.cpp` / `UI.h` | Screen layouts (S-meter arc, power, SWR and mic bars, the Meters and Health screens) | **Partly**: standard Arduino_GFX calls, laid out for a 360×360 round screen |
 | `Display_ST77916.*`, `Canvas16.h`, `esp_lcd_st77916.*` | Driver for this board's screen | **Yes**, replace for other screens |
