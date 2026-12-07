@@ -70,6 +70,8 @@ static void sendStatus() {
   snprintf(num, sizeof(num), "%.1f", flex.sDbm);
   j += "\"sDbm\":\""; j += num; j += "\",";
   j += "\"meterAgeMs\":"; j += String((long)(millis() - flex.meterMillis)); j += ',';
+  j += "\"meterPackets\":"; j += String(flexPktCount); j += ',';
+  j += "\"meterPacketsBad\":"; j += String(flexPktBad); j += ',';
   j += "\"found\":[";
   int n = flexFoundCount();
   for (int i = 0; i < n; i++) {

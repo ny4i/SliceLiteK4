@@ -336,12 +336,12 @@ static size_t meterPrefixLen(const char* l, size_t n) {
 }
 
 // ---- VITA-49 meter packets ----
-static uint32_t pktCount = 0, pktBad = 0;
+uint32_t flexPktCount = 0, flexPktBad = 0;   // meter UDP packets received / rejected (for the status page)
 static bool handleMeterPacket(const uint8_t* d, int len) {
-  pktCount++;
-  if (len < 28) { pktBad++; return false; }
+  flexPktCount++;
+  if (len < 28) { flexPktBad++; return false; }
   uint32_t cls = (uint32_t)d[12] << 24 | (uint32_t)d[13] << 16 | (uint32_t)d[14] << 8 | d[15];
-  if (cls != 0x534C8002) { pktBad++; return false; }            // FlexRadio meter packet class
+  if (cls != 0x534C8002) { flexPktBad++; return false; }            // FlexRadio meter packet class
   int words = ((d[2] << 8) | d[3]);
   int end = min(len, words * 4);
   for (int i = 28; i + 3 < end; i += 4) {
@@ -576,7 +576,7 @@ bool flexLoop() {
     int len;
     while ((len = mudp.parsePacket()) > 0) {
       int r = mudp.read(pkt, sizeof(pkt));
-      if (tcpUp && handleMeterPacket(pkt, r)) { lastRxMs = millis(); changed = true; }
+      if (r > 0 && tcpUp && handleMeterPacket(pkt, r)) { lastRxMs = millis(); changed = true; }
     }
   }
 
@@ -594,6 +594,19 @@ bool flexLoop() {
 
   if (tcpUp) pickSlice();
   FlexState st = computeState();
+
+  // Operator on but no meter data for 10 s (seen when the radio has only just
+  // booted): ask for the meter stream again. Harmless if it was only quiet.
+  static uint32_t lastMeterAsk = 0;
+  if (tcpUp && (st == FLEX_RX || st == FLEX_TX) && now - lastConnectTry > 10000 &&
+      now - flex.meterMillis > 10000 && now - lastMeterAsk > 10000) {
+    Serial.println("Flex: no meter data for 10 s, asking again");
+    lastMeterAsk = now;
+    char cmd[40];
+    snprintf(cmd, sizeof(cmd), "client udpport %d", FLEX_METER_PORT);
+    send(cmd);
+    send("sub meter all");
+  }
   if (st != flex.state) { flex.state = st; changed = true; }
   return changed;
 }

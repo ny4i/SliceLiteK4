@@ -49,6 +49,7 @@ struct FlexInfo {
 };
 
 extern FlexInfo flex;
+extern uint32_t flexPktCount, flexPktBad;   // meter UDP packets received / rejected
 
 void flexBegin();                 // call after Wi-Fi comes up (safe to repeat)
 void flexSetRadio(const char* ip, bool automatic = false);   // "" = none; may change at any time
