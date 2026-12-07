@@ -1,0 +1,337 @@
+# SliceOled
+
+A small round desk meter for your **FlexRadio**. It shows the S-meter of the slice you're on
+when you receive, and forward power, SWR and mic level when you transmit, all on a
+360×360 round screen with a turning knob.
+
+It runs on the **Waveshare ESP32-S3-Knob-Touch-LCD-1.8**, a ready-made board that needs no
+soldering or wiring. Plug it into USB power, put it beside the radio, and it follows whatever
+the radio is doing.
+
+> The name says "OLED", but this board actually has a round IPS LCD. The project works the same
+> on either kind of screen. If you have a different display, see
+> [Use a different display](#use-a-different-display-ai-prompt).
+
+---
+
+## What you see
+
+Turn the knob to switch between two screens.
+
+**1. Radio**
+
+| Radio is... | The screen shows |
+|---|---|
+| Receiving | A curved S-meter round the edge (S1 to S9+60), the S reading and dBm, the slice letter and mode, the frequency and the SmartSDR station name |
+| Transmitting | Forward power on the curved meter (0–100 W, or 0–500 W for an Aurora), SWR and mic level bars, the TX slice and frequency |
+| On, but no SmartSDR connected | **Standby** |
+| Starting up | **Starting** (the radio answers but isn't ready yet) |
+| Switched off or unplugged | **Radio off** |
+
+When you key up, the display jumps to the Radio screen by itself.
+
+**2. Setup**
+
+The display's web address, the radio it's watching, and the firmware version.
+
+### It can't change anything on your radio
+
+SliceOled connects as a **read-only, non-GUI client**. It only listens to status and meter
+messages. It never sends a command that changes the radio, and it doesn't use one of the
+radio's SmartSDR client slots, so SmartSDR, Maestro, SmartSDR for iOS and other apps keep working
+exactly as before.
+
+---
+
+## Contents
+
+- [What you need](#what-you-need)
+- [Step-by-step setup](#step-by-step-setup)
+- [Choosing the radio](#choosing-the-radio)
+- [Settings](#settings)
+- [Troubleshooting](#troubleshooting)
+- [How it works](#how-it-works)
+- [Use a different display (AI prompt)](#use-a-different-display-ai-prompt)
+- [Credits and license](#credits)
+
+---
+
+## What you need
+
+- A **FlexRadio** on your network: a FLEX-6000 or FLEX-8000 series radio, or an Aurora.
+- A **Waveshare ESP32-S3-Knob-Touch-LCD-1.8**. Check the exact name, because similar Waveshare
+  boards use different wiring.
+- A **USB-C data cable**. Some cheap cables only charge; if the computer doesn't see the
+  board, try another cable.
+- **2.4 GHz Wi-Fi**. The ESP32 has no 5 GHz radio.
+- A Windows, Mac or Linux computer, just for the first upload.
+
+You don't need any programming experience. Allow about an hour the first time, most of which is
+waiting for software to install and compile.
+
+---
+
+## Step-by-step setup
+
+### Step 1: Install the Arduino IDE
+
+Download and install **Arduino IDE 2** from https://www.arduino.cc/en/software.
+(On Windows you can also run `winget install ArduinoSA.IDE.stable`.)
+
+### Step 2: Add ESP32 support
+
+1. Open the Arduino IDE.
+2. Go to **Tools → Board → Boards Manager**.
+3. Search for **esp32** and install **esp32 by Espressif Systems** (tested with 3.3.x).
+
+### Step 3: Install the display library
+
+Go to **Tools → Manage Libraries**, search for **GFX Library for Arduino** by
+*moononournation* and install it (tested with 1.7.0).
+
+That's the only library you need.
+
+### Step 4: Download SliceOled
+
+On this GitHub page, click the green **Code** button, then **Download ZIP**, and unzip it
+anywhere. (Or, with git: `git clone https://github.com/va3mw/SliceOled`.)
+
+### Step 5: Enter your Wi-Fi details
+
+1. Open the `SliceOled` folder inside the download.
+2. Make a copy of `secrets.example.h` and name the copy **`secrets.h`**.
+3. Open `secrets.h` in any text editor (Notepad is fine) and type in your Wi-Fi name and password:
+
+   ```cpp
+   const char* WIFI_SSID = "your-network-name";
+   const char* WIFI_PASS = "your-password";
+   const char* FLEX_IP   = "";
+   ```
+
+   Leave `FLEX_IP` empty for now. You can choose the radio from a web page later
+   (see [Choosing the radio](#choosing-the-radio)).
+
+### Step 6: Open the sketch and choose the board settings
+
+1. In the Arduino IDE, choose **File → Open** and open `SliceOled/SliceOled.ino`.
+2. Plug the board into your computer.
+3. Set these options in the **Tools** menu:
+
+   | Setting | Value |
+   |---|---|
+   | Board | **ESP32S3 Dev Module** |
+   | Port | the COM port that appeared when you plugged in the board |
+   | USB CDC On Boot | **Enabled** |
+   | Flash Size | **16MB (128Mb)** |
+   | PSRAM | **OPI PSRAM** |
+   | Partition Scheme | **16M Flash (3MB APP/9.9MB FATFS)** |
+
+### Step 7: Upload
+
+Click the **Upload** button (the right-arrow icon).
+
+> **Be patient the first time.** The first build compiles the whole ESP32 system and the
+> display library, which can take **15–20 minutes** on Windows. Later builds take about a minute.
+
+> **Important: the board has two chips.** It has the ESP32-S3 that runs the display and a
+> second, plain ESP32, which share one USB-C port. **Which chip you reach depends on which way up
+> the USB-C plug is inserted.** If the upload fails with `This chip is ESP32, not ESP32-S3`,
+> unplug the cable, **flip the plug over**, plug it back in, choose the new port under
+> **Tools → Port**, and upload again.
+
+When the output ends with `Hash of data verified`, the upload worked. The screen shows
+**Connecting to Wi-Fi**, then the Radio screen.
+
+### Step 8: Done
+
+- If you have **one FlexRadio** on the same network, the display finds it by itself within a few
+  seconds.
+- If you have **more than one**, or the radio is on a **different subnet or VLAN**, the display
+  switches to the Setup screen and shows a web address. Go to [Choosing the radio](#choosing-the-radio).
+
+You can now unplug the board from the computer and power it from any USB charger.
+
+---
+
+## Choosing the radio
+
+Open a web browser on any computer or phone on the same network and go to:
+
+- **http://sliceoled.local/**, or
+- the IP address shown on the display's **Setup** screen (turn the knob to reach it).
+
+The page lists every FlexRadio it can hear on the network, with its model, nickname, callsign and
+who is connected. Click **Use this radio**, or type an IP address and click **Use this IP**.
+The choice is saved on the display and survives restarts and power cuts.
+
+> Radios announce themselves with network broadcasts, and broadcasts usually stop at a router.
+> A radio on another subnet, VLAN or over a VPN won't appear in the list, but it works fine if
+> you **type its IP address**.
+
+**Forget saved** clears the saved choice and goes back to the `FLEX_IP` in `secrets.h` (or
+automatic discovery if that's empty).
+
+---
+
+## Settings
+
+Open `SliceOled/config.h` to change these, then upload again:
+
+| Setting | What it does |
+|---|---|
+| `BACKLIGHT_PERCENT` | Screen brightness, from 0 to 100. |
+| `KNOB_REVERSED` | Set to `true` if turning the knob clockwise goes the wrong way. |
+| `FLEX_POWER_FULL_SCALE_W` | Full scale of the power meter in watts. `0` picks it from the radio: 500 W for an Aurora, 100 W for everything else. Set it yourself if, for example, you run a 6700 at low power and want more resolution. |
+| `FLEX_METER_PORT` | The UDP port the radio sends meter data to (default 4993). Change it only if another program on the network already uses it. |
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `This chip is ESP32, not ESP32-S3` | Flip the USB-C plug over and choose the new port (see Step 7). |
+| No COM port appears | Try a different USB-C cable (it must carry data, not just charge). |
+| Upload keeps failing | Hold **BOOT**, tap **RST**, release BOOT, then upload again. |
+| `secrets.h: No such file or directory` | You haven't done Step 5: copy `secrets.example.h` to `secrets.h`. |
+| Screen stays black | Check that **PSRAM** is **OPI PSRAM** and **USB CDC On Boot** is **Enabled**, then upload again. |
+| Stuck on "Connecting to Wi-Fi" | Check the name and password in `secrets.h` (they're case-sensitive), and make sure the network is 2.4 GHz. |
+| **Radio off** but the radio is on | The display can't reach that IP. Check the IP on the setup page, and that the display and radio can reach each other (same network, or routed between subnets). |
+| **Standby** while SmartSDR is running | SmartSDR is connected to a different radio than the one the display is watching. Check the setup page. |
+| Radio list on the web page is empty | The radio is on a different subnet or VLAN, or your Wi-Fi blocks broadcasts (some **mesh** systems and "AP / client isolation" settings do). Type the radio's IP instead. |
+| `sliceoled.local` doesn't open | Some networks and older Android phones don't support `.local` names. Use the IP address shown on the Setup screen. |
+| Meters frozen, frequency still updates | A firewall between the display and the radio blocks UDP port 4993. Allow it, or pick another `FLEX_METER_PORT`. |
+| Knob goes the wrong way | Set `KNOB_REVERSED` to `true` in `config.h`. |
+
+To see what the display is doing, keep it plugged into the computer and open
+**Tools → Serial Monitor** at **115200 baud**. It logs Wi-Fi, connection and TX/RX changes.
+
+---
+
+## How it works
+
+SliceOled uses the same open network API as SmartSDR and every other FlexRadio app:
+
+| What | Port | Used for |
+|---|---|---|
+| Discovery broadcasts | UDP 4992 | Lists the radios on the network for the setup page |
+| API connection | TCP 4992 | Model, nickname, slices (frequency, mode, active/TX), connected stations, transmit state |
+| Meter stream (VITA-49) | UDP 4993 | Slice signal level, forward power, SWR and mic level, about 10 times a second |
+| Ping | ICMP | Telling "switched off" apart from "on but not ready" |
+
+The slice shown is the **active** slice on receive and the **TX** slice on transmit. The meters
+have instant attack, a smooth fall-back and a one-second peak hold, so SSB voice peaks are
+readable.
+
+### Files
+
+| File | What it does | Depends on the screen? |
+|---|---|---|
+| `Flex.cpp` / `Flex.h` | FlexRadio API client: discovery, connection, slice and meter parsing | **No**, works on any ESP32 |
+| `Setup.cpp` / `Setup.h` | The web setup page and saved radio choice | **No** |
+| `SliceOled.ino` | Wi-Fi, the knob and the main loop | A little (knob pins) |
+| `UI.cpp` / `UI.h` | Screen layouts (S-meter arc, power, SWR and mic bars) | **Partly**: standard Arduino_GFX calls, laid out for a 360×360 round screen |
+| `Display_ST77916.*`, `Canvas16.h`, `esp_lcd_st77916.*` | Driver for this board's screen | **Yes**, replace for other screens |
+| `FreeSans*.h` | Fonts | No |
+| `config.h`, `secrets.h` | Your settings | No |
+
+---
+
+## Use a different display (AI prompt)
+
+Have a different screen? A round GC9A01, a rectangular ST7789, an SSD1306 or SH1106
+OLED, a LilyGO T-Display, an M5Stack, a CYD ("Cheap Yellow Display")... The FlexRadio part
+(`Flex.cpp`, `Setup.cpp`) works on any ESP32, so only the display driver and the screen layouts
+need to change. An AI coding assistant such as [Claude Code](https://claude.com/claude-code) can
+do that for you. This project was built with it.
+
+### Before you start, find out
+
+1. **The exact board or display model**, from the box, the listing or the label.
+2. **The display controller chip**, for example SSD1306, SH1106, SSD1327, ST7789, GC9A01, ILI9341.
+3. **The size, shape and colours**, for example 128×64 monochrome, 240×240 round colour, 320×170.
+4. **How it's connected**: I²C or SPI, and **which pins**.
+5. **The inputs** you have: a knob (rotary encoder), buttons, a touchscreen, or none.
+6. **The maker's example code**, if any. It has the right pin numbers.
+
+### How to do it with Claude Code
+
+1. Install Claude Code (https://claude.com/claude-code). It runs in a terminal, in VS Code or in
+   the Claude desktop app.
+2. Clone this repository and open the folder in Claude Code:
+   ```
+   git clone https://github.com/va3mw/SliceOled
+   cd SliceOled
+   ```
+3. If you have the maker's example code, copy it into a subfolder such as `vendor-demo/`.
+4. Copy the prompt below, fill in the parts in **[brackets]**, and paste it in.
+5. Upload, look, and say what's wrong. "Upside down", "colours inverted", "shifted 20 pixels
+   left", "text too small" (a photo helps). These are usually one-line fixes.
+
+### The prompt
+
+Copy everything in the box. A longer version with extra notes for small monochrome OLEDs is in
+[docs/AI_PORTING_PROMPT.md](docs/AI_PORTING_PROMPT.md).
+
+```text
+I want to run this SliceOled FlexRadio meter project on different hardware.
+
+My hardware:
+- Board / microcontroller: [e.g. ESP32-S3 DevKitC, LilyGO T-Display S3, Heltec WiFi Kit 32]
+- Display: [e.g. 1.3" SH1106 128x64 monochrome OLED] using the [controller chip] controller
+- Connection and pins: [e.g. I2C, SDA=21, SCL=22, address 0x3C]  (or "see vendor-demo/")
+- Inputs: [e.g. rotary encoder on pins 32/33 with push button on 25 / two buttons / touchscreen / none]
+- Maker's example code: [vendor-demo/ folder, or "none"]
+
+Please:
+1. Read the README and the code first. Keep Flex.cpp, Flex.h, Setup.cpp and Setup.h unchanged:
+   they are the read-only FlexRadio API client and the web setup page and do not depend on the screen.
+2. Replace the screen driver (Display_ST77916.*, esp_lcd_st77916.*, Canvas16.h) with one that
+   works for my display. Prefer a well-known library (Arduino_GFX, Adafruit_GFX + the matching
+   driver, U8g2 for monochrome OLEDs, or TFT_eSPI) and draw into an off-screen buffer that is sent
+   to the screen in one go, so meters don't flicker.
+3. Redesign the two screens in UI.cpp to fit my display's size, shape and colours. Keep the same
+   information, in this order of importance:
+   - Receive: S-meter bar or arc with S1..S9 and S9+ marks and a 1 s peak hold, the S reading,
+     slice letter and mode, frequency in MHz (e.g. 14.074.000).
+   - Transmit: forward power bar with the watts number, SWR bar and number, mic level bar.
+   - Status messages: Standby, Radio off, Starting, No radio, No Wi-Fi.
+   - Setup screen: the display's IP address, sliceoled.local, the chosen radio, the version.
+   If the screen is too small for everything, drop the less important items rather than
+   making text unreadable.
+4. Update the input handling in SliceOled.ino for my inputs (or, if there are none, show the
+   Setup screen only until a radio is chosen, then stay on the Radio screen).
+5. Update config.h, README.md (board settings in the Arduino IDE Tools menu, libraries to
+   install, wiring) and THIRD_PARTY_NOTICES.md to match.
+6. Compile with arduino-cli for my board to make sure it builds, and fix any errors.
+Do not put my Wi-Fi password in any file except secrets.h, which git ignores.
+```
+
+### Tips
+
+- **Name the exact model.** Similar-sounding boards often have completely different pins.
+- **Start small.** If the screen won't show anything, ask for a "hello world" test sketch for the
+  display first, then come back to the full port.
+- **Monochrome OLEDs** (SSD1306/SH1106, 128×64) are small: expect a simplified layout, such as a
+  horizontal S-meter bar, the S reading and the frequency.
+- **Watch for burn-in.** OLED pixels that stay lit for months fade. Ask for "dim the screen after
+  10 minutes of no radio activity" or "move the layout by a pixel every few minutes".
+- **Keep secrets out of git.** If you publish your version, check `secrets.h` isn't included.
+
+---
+
+## Credits
+
+- Display driver layer (ST77916 QSPI set-up, screen updates, backlight) from
+  [Chuck3CZ/WS-Knob-MeteoPlaneRadar](https://github.com/Chuck3CZ/WS-Knob-MeteoPlaneRadar), MIT.
+- `esp_lcd_st77916` component by Espressif, Apache-2.0.
+- Fonts: GNU FreeFont, via the Adafruit GFX Library font conversions.
+- FlexRadio SmartSDR API: [FlexRadio SmartSDR API wiki](https://github.com/flexradio/smartsdr-api-docs/wiki).
+- Built with [Claude Code](https://claude.com/claude-code).
+
+FlexRadio, SmartSDR, Maestro and Aurora are trademarks of FlexRadio Systems.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party files keep their own licenses, listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

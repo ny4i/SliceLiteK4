@@ -1,0 +1,374 @@
+#include "UI.h"
+#include "config.h"
+#include "Flex.h"
+#include "version.h"
+#include <Arduino_GFX_Library.h>
+#include "Display_ST77916.h"
+#include "Canvas16.h"
+#include "FreeSans9pt7b.h"
+#include "FreeSans12pt7b.h"
+#include "FreeSansBold12pt7b.h"
+#include "FreeSansBold18pt7b.h"
+#include "FreeSansBold24pt7b.h"
+#include <math.h>
+#include <time.h>
+
+// ---- colours (RGB565) ----
+static constexpr uint16_t c565(uint32_t rgb) {
+  return (uint16_t)(((rgb >> 8) & 0xF800) | ((rgb >> 5) & 0x07E0) | ((rgb >> 3) & 0x001F));
+}
+static const uint16_t BLACK      = 0x0000;
+static const uint16_t TEXT       = c565(0xF1EFE8);
+static const uint16_t MUTED      = c565(0x888780);
+static const uint16_t DIM        = c565(0x444441);
+static const uint16_t TICK_MID   = c565(0x5F5E5A);
+static const uint16_t LABEL      = c565(0xB4B2A9);
+static const uint16_t WARN       = c565(0xF09595);
+
+static const int CX = LCD_WIDTH / 2, CY = LCD_HEIGHT / 2;
+static Canvas16* gfx = nullptr;
+
+// ---- text helpers ----
+static int textWidth(const char* s, const GFXfont* f, int size = 1) {
+  int16_t x1, y1; uint16_t w, h;
+  gfx->setFont(f);
+  gfx->setTextSize(size);
+  gfx->getTextBounds(s, 0, 100, &x1, &y1, &w, &h);
+  return w + x1;   // include left bearing so centring is visual
+}
+
+static void text(const char* s, int x, int baseline, const GFXfont* f, uint16_t col, int size = 1) {
+  gfx->setFont(f);
+  gfx->setTextSize(size);
+  gfx->setTextColor(col);
+  gfx->setCursor(x, baseline);
+  gfx->print(s);
+}
+
+static void textC(const char* s, int cx, int baseline, const GFXfont* f, uint16_t col, int size = 1) {
+  text(s, cx - textWidth(s, f, size) / 2, baseline, f, col, size);
+}
+
+static void ring(int x, int y, int r, int thick, uint16_t col) {
+  for (int i = 0; i < thick; i++) gfx->drawCircle(x, y, r - i, col);
+}
+
+static void hline(int y, int halfW, uint16_t col) {
+  gfx->drawFastHLine(CX - halfW, y, halfW * 2, col);
+}
+
+static void polar(float deg, float r, int& x, int& y) {
+  float a = deg * (float)M_PI / 180.0f;
+  x = CX + (int)lroundf(r * sinf(a));
+  y = CY - (int)lroundf(r * cosf(a));
+}
+
+static void dots(int active) {
+  for (int i = 0; i < SCREEN_COUNT; i++) {
+    int x = CX + i * 16 - (SCREEN_COUNT - 1) * 8, y = LCD_HEIGHT - 24;
+    if (i == active) gfx->fillCircle(x, y, 4, TEXT);
+    else gfx->drawCircle(x, y, 4, MUTED);
+  }
+}
+
+// ---- screen 1: FlexRadio meters ----
+// A 270-degree segmented arc runs round the edge (gap at the bottom for the
+// RX/TX badge). RX: S-meter. TX: forward power on the arc, SWR and mic bars
+// in the middle.
+
+static const uint16_t SEG_OFF  = c565(0x262624);
+static const uint16_t RX_COL   = c565(0x5DCAA5);   // teal
+static const uint16_t OVER_COL = c565(0xF0997B);   // coral, above S9
+static const uint16_t TX_COL   = c565(0xF09595);   // red-ish badge
+static const uint16_t PWR_COL  = c565(0xFAC775);   // amber
+static const uint16_t OK_COL   = c565(0x97C459);   // green
+static const float ARC_START = -135.0f, ARC_SWEEP = 270.0f;
+static const int ARC_R0 = 148, ARC_R1 = 172, SEGS = 45;
+
+static void polarF(float deg, float r, int& x, int& y) { polar(deg, r, x, y); }
+
+// Filled ring sector between compass angles a0..a1 (degrees, 0 = up, clockwise)
+static void sector(float a0, float a1, int r0, int r1, uint16_t col) {
+  int steps = max(1, (int)ceilf((a1 - a0) / 2.0f));
+  for (int i = 0; i < steps; i++) {
+    float aa = a0 + (a1 - a0) * i / steps, ab = a0 + (a1 - a0) * (i + 1) / steps;
+    int ox1, oy1, ox2, oy2, ix1, iy1, ix2, iy2;
+    polarF(aa, r1, ox1, oy1); polarF(ab, r1, ox2, oy2);
+    polarF(aa, r0, ix1, iy1); polarF(ab, r0, ix2, iy2);
+    gfx->fillTriangle(ox1, oy1, ox2, oy2, ix1, iy1, col);
+    gfx->fillTriangle(ix1, iy1, ox2, oy2, ix2, iy2, col);
+  }
+}
+
+static float fracToDeg(float f) { return ARC_START + ARC_SWEEP * f; }
+
+// Segmented arc gauge. colFn gives the lit colour for a position 0..1.
+static void arcGauge(float value, float peak, uint16_t (*colFn)(float)) {
+  const float step = ARC_SWEEP / SEGS, gap = 1.6f;
+  for (int i = 0; i < SEGS; i++) {
+    float mid = (i + 0.5f) / SEGS;
+    bool lit = !isnan(value) && mid <= value;
+    float a0 = ARC_START + i * step + gap / 2, a1 = ARC_START + (i + 1) * step - gap / 2;
+    sector(a0, a1, ARC_R0, ARC_R1, lit ? colFn(mid) : SEG_OFF);
+  }
+  if (!isnan(peak) && peak > 0.01f) {
+    float a = fracToDeg(min(peak, 1.0f));
+    sector(a - 0.9f, a + 0.9f, ARC_R0 - 3, ARC_R1 + 3, TEXT);
+  }
+}
+
+static void arcLabel(float frac, const char* s, uint16_t col) {
+  int x, y;
+  polarF(fracToDeg(frac), 131, x, y);
+  textC(s, x, y + 6, &FreeSans9pt7b, col);
+}
+
+// Horizontal segmented bar, x from cx-halfW to cx+halfW
+static void hBar(int cx, int y, int halfW, int h, float value, float peak, uint16_t (*colFn)(float)) {
+  const int n = 24;
+  float segW = (2.0f * halfW) / n;
+  for (int i = 0; i < n; i++) {
+    float mid = (i + 0.5f) / n;
+    bool lit = !isnan(value) && mid <= value;
+    int x0 = cx - halfW + (int)(i * segW) + 1;
+    gfx->fillRect(x0, y, max(1, (int)segW - 2), h, lit ? colFn(mid) : SEG_OFF);
+  }
+  if (!isnan(peak) && peak > 0.01f) {
+    int x = cx - halfW + (int)(min(peak, 1.0f) * 2 * halfW);
+    gfx->fillRect(x - 1, y - 3, 3, h + 6, TEXT);
+  }
+}
+
+// S-meter scale: S0..S9 (6 dB per unit) fills 60 %, S9..S9+60 the rest.
+static float sFrac(float dbm) {
+  if (isnan(dbm)) return NAN;
+  float f = dbm <= -73.0f ? (dbm + 127.0f) / 54.0f * 0.6f : 0.6f + (dbm + 73.0f) / 60.0f * 0.4f;
+  return constrain(f, 0.0f, 1.0f);
+}
+static uint16_t sCol(float f) { return f <= 0.6f ? RX_COL : OVER_COL; }
+static uint16_t pwrCol(float f) { return f <= 0.9f ? PWR_COL : WARN; }
+static float swrFrac(float s) { return isnan(s) ? NAN : constrain((s - 1.0f) / 2.0f, 0.0f, 1.0f); }   // 1.0 .. 3.0
+static uint16_t swrCol(float f) { return f < 0.25f ? OK_COL : (f < 0.5f ? PWR_COL : WARN); }        // <1.5, <2, above
+static float micFrac(float db) { return isnan(db) ? NAN : constrain((db + 40.0f) / 45.0f, 0.0f, 1.0f); } // -40 .. +5 dBFS
+static uint16_t micCol(float f) { return f < 30.0f / 45 ? RX_COL : (f <= 40.0f / 45 ? OK_COL : WARN); } // -10..0 green
+
+// Meter ballistics: instant attack, steady fall, short peak hold.
+struct Needle {
+  float disp = NAN, peak = NAN;
+  uint32_t peakMs = 0, lastMs = 0;
+  uint32_t holdMs = 1500;   // how long the peak marker holds
+  bool snap = false;        // after the hold: true = drop straight to the level, false = fall slowly
+  void update(float target, float fallPerS) {
+    uint32_t now = millis();
+    float dt = lastMs ? (now - lastMs) / 1000.0f : 0;
+    lastMs = now;
+    if (isnan(target)) { disp = peak = NAN; return; }
+    if (isnan(disp) || target >= disp) disp = target;
+    else disp = max(target, disp - fallPerS * dt);
+    if (isnan(peak) || disp >= peak) { peak = disp; peakMs = now; }
+    else if (now - peakMs > holdMs) {
+      if (snap) { peak = disp; peakMs = now; }
+      else peak = max(disp, peak - fallPerS * 0.5f * dt);
+    }
+  }
+};
+static Needle pNeedle;
+static Needle newMicNeedle() { Needle n; n.holdMs = 1000; n.snap = true; return n; }   // mic: 1 s peak hold
+static Needle micNeedle = newMicNeedle();
+static Needle newSNeedle() { Needle n; n.holdMs = 1000; n.snap = true; return n; }       // S-meter: 1 s peak hold
+static Needle sNeedle = newSNeedle();
+
+static void badge(int cx, int y, const char* s, uint16_t bg) {
+  int w = textWidth(s, &FreeSansBold12pt7b) + 22;
+  gfx->fillRoundRect(cx - w / 2, y - 14, w, 28, 14, bg);
+  textC(s, cx, y + 8, &FreeSansBold12pt7b, BLACK);
+}
+
+static void sliceHeader(int y, uint16_t col) {
+  if (!flex.haveSlice) return;
+  char letter[2] = {flex.sliceLetter, 0};
+  int mw = flex.mode[0] ? textWidth(flex.mode, &FreeSansBold12pt7b) : 0;
+  int total = 26 + (mw ? 8 + mw : 0);
+  int x0 = CX - total / 2;
+  gfx->fillRoundRect(x0, y - 19, 26, 26, 6, col);
+  textC(letter, x0 + 13, y, &FreeSansBold12pt7b, BLACK);
+  if (mw) text(flex.mode, x0 + 34, y, &FreeSansBold12pt7b, col);
+}
+
+static void fmtFreq(char* buf, size_t n, double mhz) {
+  long long hz = llround(mhz * 1e6);
+  snprintf(buf, n, "%lld.%03lld.%03lld", hz / 1000000, (hz / 1000) % 1000, hz % 1000);
+}
+
+static void radioMessage(const char* big, uint16_t bigCol, const char* l1, const char* l2,
+                         const char* pill, uint16_t pillCol, const char* l3 = nullptr) {
+  arcGauge(NAN, NAN, sCol);
+  textC(big, CX, 150, &FreeSansBold18pt7b, bigCol);
+  if (l1) textC(l1, CX, 184, &FreeSans9pt7b, MUTED);
+  if (l2) textC(l2, CX, 207, &FreeSans9pt7b, MUTED);
+  if (l3) textC(l3, CX, 240, &FreeSans9pt7b, RX_COL);
+  badge(CX, 296, pill, pillCol);
+}
+
+static void drawRadio(const UiStatus& st) {
+  char buf[48], buf2[48], setupUrl[40];
+  const char* name = flex.nickname[0] ? flex.nickname : "FlexRadio";
+  snprintf(setupUrl, sizeof(setupUrl), "setup: %s", st.ip.c_str());
+  switch (flex.state) {
+    case FLEX_NO_WIFI:
+      radioMessage("No Wi-Fi", WARN, "display is offline", nullptr, "--", MUTED);
+      break;
+    case FLEX_CHECKING:
+      radioMessage("Looking", TEXT, "for the radio at", st.radioIp, "...", MUTED, setupUrl);
+      break;
+    case FLEX_OFF:
+      snprintf(buf, sizeof(buf), "%s does not answer", st.radioIp);
+      radioMessage("Radio off", WARN, "powered off or unplugged", buf, "OFF", MUTED, setupUrl);
+      break;
+    case FLEX_NO_API:
+      radioMessage("Starting", PWR_COL, "radio answers ping but", "is not ready yet", "WAIT", PWR_COL);
+      break;
+    case FLEX_NO_RADIO:
+      radioMessage("No radio", TEXT, "choose one on the web page", "sliceoled.local", "SET", MUTED, setupUrl);
+      break;
+    case FLEX_STANDBY:
+      snprintf(buf, sizeof(buf), "%s %s", name, flex.model);
+      radioMessage("Standby", PWR_COL, "no operator connected", buf, "STBY", PWR_COL);
+      break;
+    case FLEX_RX: {
+      if (!flex.haveSlice) {
+        radioMessage("No slice", TEXT, "operator connected,", "no slice open", "RX", RX_COL);
+        break;
+      }
+      sNeedle.update(flex.sDbm, 40.0f);             // falls back at 40 dB per second
+      arcGauge(sFrac(sNeedle.disp), sFrac(sNeedle.peak), sCol);
+      const char* lab[] = {"1", "3", "5", "7", "9", "+20", "+40", "+60"};
+      const float dbm[] = {-121, -109, -97, -85, -73, -53, -33, -13};
+      for (int i = 0; i < 8; i++) arcLabel(sFrac(dbm[i]), lab[i], i < 5 ? LABEL : OVER_COL);
+
+      sliceHeader(110, RX_COL);
+      float d = sNeedle.peak;                       // S reading holds the highest peak for 1 s
+      if (isnan(d)) snprintf(buf, sizeof(buf), "S --");
+      else if (d <= -73.0f) snprintf(buf, sizeof(buf), "S%d", (int)constrain(floorf((d + 127.0f) / 6.0f), 0, 9));
+      else snprintf(buf, sizeof(buf), "S9+%d", (int)lroundf(d + 73.0f));
+      textC(buf, CX, 170, &FreeSansBold24pt7b, d > -73.0f ? OVER_COL : TEXT);
+      if (!isnan(d)) { snprintf(buf, sizeof(buf), "%.0f dBm", d); textC(buf, CX, 196, &FreeSans12pt7b, MUTED); }
+      fmtFreq(buf, sizeof(buf), flex.freqMHz);
+      textC(buf, CX, 238, &FreeSansBold18pt7b, TEXT);
+      const char* sub = flex.station[0] ? flex.station : name;
+      if (textWidth(sub, &FreeSans9pt7b) < 140) textC(sub, CX, 262, &FreeSans9pt7b, MUTED);
+      badge(CX, 296, "RX", RX_COL);
+      break;
+    }
+    case FLEX_TX: {
+      float fs = flex.powerFullScaleW;
+      pNeedle.update(flex.fwdW, fs * 0.6f);
+      micNeedle.update(flex.micPeakDb, 30.0f);
+      float pf = isnan(pNeedle.disp) ? NAN : constrain(pNeedle.disp / fs, 0.0f, 1.0f);
+      float pp = isnan(pNeedle.peak) ? NAN : constrain(pNeedle.peak / fs, 0.0f, 1.0f);
+      arcGauge(pf, pp, pwrCol);
+      for (int i = 0; i <= 4; i++) {
+        snprintf(buf, sizeof(buf), "%.0f", fs * i / 4);
+        arcLabel(i / 4.0f, buf, i == 4 ? WARN : LABEL);
+      }
+
+      sliceHeader(106, TX_COL);
+      // power: show the held peak so SSB voice is readable
+      float w = pNeedle.peak;
+      if (isnan(w)) snprintf(buf, sizeof(buf), "-- W");
+      else snprintf(buf, sizeof(buf), w < 10 ? "%.1f W" : "%.0f W", w);
+      textC(buf, CX, 158, &FreeSansBold24pt7b, PWR_COL);
+
+      // SWR row
+      text("SWR", CX - 85, 186, &FreeSans9pt7b, MUTED);
+      float sf = swrFrac(flex.swr);
+      bool swrValid = !isnan(flex.swr) && !isnan(w) && w > 1.0f;
+      snprintf(buf, sizeof(buf), swrValid ? "%.2f" : "--", flex.swr);
+      text(buf, CX + 85 - textWidth(buf, &FreeSansBold12pt7b), 188, &FreeSansBold12pt7b, swrValid ? swrCol(sf) : MUTED);
+      hBar(CX, 196, 85, 9, swrValid ? sf : NAN, NAN, swrCol);
+
+      // Mic row
+      text("MIC", CX - 85, 228, &FreeSans9pt7b, MUTED);
+      float m = micNeedle.peak;                     // number shows the held peak
+      if (isnan(m)) snprintf(buf2, sizeof(buf2), "--");
+      else snprintf(buf2, sizeof(buf2), "%.0f dB", m);
+      text(buf2, CX + 85 - textWidth(buf2, &FreeSansBold12pt7b), 230, &FreeSansBold12pt7b,
+           isnan(m) ? MUTED : micCol(micFrac(m)));
+      hBar(CX, 238, 85, 9, micFrac(flex.micDb), micFrac(micNeedle.peak), micCol);
+
+      fmtFreq(buf, sizeof(buf), flex.freqMHz);
+      if (flex.haveSlice) textC(buf, CX, 270, &FreeSans12pt7b, TEXT);
+      badge(CX, 300, "TX", TX_COL);
+      break;
+    }
+  }
+  if (flex.state != FLEX_RX) sNeedle = newSNeedle();
+  if (flex.state != FLEX_TX) { pNeedle = Needle(); micNeedle = newMicNeedle(); }
+  dots(SCREEN_RADIO);
+}
+
+// ---- screen 2: how to reach the setup page ----
+static void drawSetup(const UiStatus& st) {
+  ring(CX, CY, 173, 1, DIM);
+  textC("setup", CX, 66, &FreeSans9pt7b, MUTED);
+  if (!st.wifiOk) {
+    textC("No Wi-Fi", CX, 150, &FreeSansBold18pt7b, WARN);
+    textC("check the Wi-Fi name and", CX, 190, &FreeSans9pt7b, MUTED);
+    textC("password in secrets.h", CX, 212, &FreeSans9pt7b, MUTED);
+    dots(SCREEN_SETUP);
+    return;
+  }
+  textC("To choose your radio, open", CX, 104, &FreeSans9pt7b, TEXT);
+  textC("a web browser and go to", CX, 126, &FreeSans9pt7b, TEXT);
+  char url[40];
+  snprintf(url, sizeof(url), "%s", st.ip.c_str());
+  const GFXfont* f = textWidth(url, &FreeSansBold18pt7b) <= 300 ? &FreeSansBold18pt7b : &FreeSansBold12pt7b;
+  textC(url, CX, 172, f, RX_COL);
+  textC("or  sliceoled.local", CX, 200, &FreeSans12pt7b, MUTED);
+
+  hline(220, 110, DIM);
+  const char* rip = flexRadioIp();
+  if (rip && rip[0]) {
+    char buf[48];
+    snprintf(buf, sizeof(buf), "%s", flex.nickname[0] ? flex.nickname : "radio");
+    if (flex.model[0]) { strlcat(buf, "  ", sizeof(buf)); strlcat(buf, flex.model, sizeof(buf)); }
+    textC(buf, CX, 248, &FreeSansBold12pt7b, TEXT);
+    textC(rip, CX, 272, &FreeSans9pt7b, MUTED);
+  } else {
+    textC("no radio chosen yet", CX, 252, &FreeSansBold12pt7b, PWR_COL);
+  }
+  textC("version " FW_VERSION, CX, 306, &FreeSans9pt7b, MUTED);
+  dots(SCREEN_SETUP);
+}
+
+// ---- public ----
+bool uiInit() {
+  Backlight_Init();
+  Set_Backlight(0);
+  ST77916_Init();
+  gfx = new Canvas16(LCD_WIDTH, LCD_HEIGHT);
+  if (!gfx->begin()) return false;
+  gfx->fillScreen(BLACK);
+  gfx->flush();
+  Set_Backlight(BACKLIGHT_PERCENT);
+  return true;
+}
+
+void uiSplash(const char* line1, const char* line2) {
+  gfx->fillScreen(BLACK);
+  ring(CX, CY, 173, 2, DIM);
+  textC("SliceOled", CX, 160, &FreeSansBold18pt7b, TEXT);
+  if (line1) textC(line1, CX, 200, &FreeSans9pt7b, MUTED);
+  if (line2) textC(line2, CX, 224, &FreeSans9pt7b, MUTED);
+  textC("version " FW_VERSION, CX, 290, &FreeSans9pt7b, DIM);
+  gfx->flush();
+}
+
+void uiDraw(int screen, const UiStatus& st) {
+  gfx->fillScreen(BLACK);
+  switch (screen) {
+    case SCREEN_SETUP:   drawSetup(st);   break;
+    default:             drawRadio(st);   break;
+  }
+  gfx->flush();
+}

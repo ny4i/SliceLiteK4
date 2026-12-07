@@ -1,0 +1,160 @@
+// SliceOled - a round desk meter for FlexRadio 6000 / 8000 / Aurora radios,
+// for the Waveshare ESP32-S3-Knob-Touch-LCD-1.8.
+//
+// Turn the knob to change screens:
+//   1. Radio: S-meter, slice, mode and frequency on receive; forward power,
+//      SWR and mic level on transmit; standby / powered-off messages otherwise
+//   2. Setup: the web address for choosing the radio (shown automatically
+//      at start-up if no radio has been chosen yet)
+// When the radio starts transmitting, the display jumps to the Radio screen.
+//
+// The radio connection is read-only: a non-GUI API client that only
+// subscribes to status and meters, so it never takes a SmartSDR slot and
+// never changes anything on the radio.
+//
+// Settings: config.h    Wi-Fi and optional radio IP: secrets.h
+// Radio choice: web page at http://sliceoled.local/ (or the display's IP):
+// pick a discovered radio or type an IP; saved in flash.
+
+#include <WiFi.h>
+#include "config.h"
+#include "secrets.h"
+#include "Flex.h"
+#include "Setup.h"
+#include "UI.h"
+#include "version.h"
+
+// Rotary encoder (no push button on this board)
+#define PIN_ENC_A 8
+#define PIN_ENC_B 7
+
+static volatile int32_t encCount = 0;
+static volatile uint32_t encLastUs = 0;
+
+static int screen = SCREEN_RADIO;
+static bool dirty = true;
+static uint32_t lastDraw = 0, lastTick = 0, lastWifiTry = 0;
+static bool wasConnected = false;
+static bool everConnected = false;   // splash until the first Wi-Fi connection
+
+void IRAM_ATTR onEncoder() {
+  uint32_t now = micros();
+  if (now - encLastUs < 2000) return;          // debounce
+  encLastUs = now;
+  encCount += (digitalRead(PIN_ENC_B) == HIGH) ? 1 : -1;
+}
+
+static void startWifi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);          // power-save drops broadcast packets (radio discovery)
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  lastWifiTry = millis();
+}
+
+void setup() {
+  Serial.begin(115200);
+  Serial.setTxTimeoutMs(0);      // never stall the display when no serial monitor is reading
+  delay(300);
+  Serial.println("\nSliceOled " FW_VERSION " starting");
+
+  if (!uiInit()) {
+    Serial.println("Display init failed (PSRAM enabled? Tools > PSRAM > OPI PSRAM)");
+    while (true) delay(1000);
+  }
+  uiSplash("Connecting to Wi-Fi", WIFI_SSID);
+  setupLoadRadio(FLEX_IP);       // saved choice from the web page, else FLEX_IP
+
+  pinMode(PIN_ENC_A, INPUT_PULLUP);
+  pinMode(PIN_ENC_B, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), onEncoder, RISING);
+
+  startWifi();
+}
+
+void loop() {
+  uint32_t now = millis();
+
+  // ---- Wi-Fi state ----
+  bool connected = WiFi.status() == WL_CONNECTED;
+  if (connected && !wasConnected) {
+    Serial.printf("Wi-Fi connected, IP %s\n", WiFi.localIP().toString().c_str());
+    everConnected = true;
+    flexBegin();
+    setupBegin();
+    dirty = true;
+  } else if (!connected && wasConnected) {
+    Serial.println("Wi-Fi lost");
+    flexWifiLost();
+    dirty = true;
+  }
+  if (!connected && now - lastWifiTry > 30000) {   // nudge if auto-reconnect stalls
+    WiFi.disconnect();
+    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    lastWifiTry = now;
+  }
+  wasConnected = connected;
+
+  setupLoop();
+
+  // ---- Radio ----
+  FlexState before = flex.state;
+  if (flexLoop() && screen == SCREEN_RADIO) dirty = true;
+  if (flex.state != before) {
+    Serial.printf("Flex: state %d -> %d\n", before, flex.state);
+    dirty = true;
+  }
+
+  // ---- Knob ----
+  noInterrupts();
+  int32_t steps = encCount;
+  encCount = 0;
+  interrupts();
+  if (steps != 0) {
+    if (KNOB_REVERSED) steps = -steps;
+    screen = (screen + (steps > 0 ? 1 : SCREEN_COUNT - 1)) % SCREEN_COUNT;
+    dirty = true;
+    lastDraw = 0;                 // respond immediately
+  }
+
+  // ---- Jump to the radio screen when transmit starts ----
+  static bool wasTx = false;
+  bool isTx = flex.state == FLEX_TX;
+  if (isTx && !wasTx && screen != SCREEN_RADIO) {
+    screen = SCREEN_RADIO;
+    dirty = true;
+    lastDraw = 0;
+  }
+  wasTx = isTx;
+
+  // ---- First start with no radio chosen: show where to go ----
+  static bool setupShown = false;
+  if (!setupShown && connected && flex.state == FLEX_NO_RADIO && now > 15000) {
+    setupShown = true;
+    screen = SCREEN_SETUP;
+    dirty = true;
+  }
+
+  // ---- Once a second: refresh anyway ----
+  if (now - lastTick >= 1000) {
+    lastTick = now;
+    dirty = true;
+  }
+
+  // ---- Redraw: ~15 fps while radio meters are live, otherwise ~6 fps ----
+  bool live = screen == SCREEN_RADIO && (flex.state == FLEX_RX || flex.state == FLEX_TX);
+  uint32_t minGap = live ? 66 : 150;
+  if (live) dirty = true;         // keep the meter falling smoothly between packets
+  if (dirty && (now - lastDraw >= minGap || lastDraw == 0)) {
+    if (!everConnected) {
+      uiSplash("Connecting to Wi-Fi", WIFI_SSID);
+    } else {
+      UiStatus st{connected, connected ? WiFi.localIP().toString() : String(), flexRadioIp()};
+      uiDraw(screen, st);
+    }
+    dirty = false;
+    lastDraw = now;
+  }
+
+  delay(2);
+}
