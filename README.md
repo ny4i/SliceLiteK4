@@ -326,6 +326,11 @@ Open `SliceOled/config.h` to change these, then upload again:
 To see what the display is doing, keep it plugged into the computer and open
 **Tools → Serial Monitor** at **115200 baud**. It logs Wi-Fi, connection and TX/RX changes.
 
+**Found a problem, or have a concern or suggestion?** Please
+[open an issue](https://github.com/va3mw/SliceOled/issues/new) on GitHub. Say which radio and
+SliceOled version you have (the version is on the Setup screen), and paste the Serial Monitor
+output if you can.
+
 ---
 
 ## How it works
