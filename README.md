@@ -1,8 +1,9 @@
 # SliceOled
 
 A small round desk meter for your **FlexRadio**. It shows the S-meter of the slice you're on
-when you receive, and forward power, SWR and mic level when you transmit, all on a
-360×360 round screen with a turning knob.
+when you receive, and forward power, SWR and mic level when you transmit. Turn the knob for
+bar graphs (S-meter, RF power, mic and compression) and a radio health page (supply voltage,
+PA temperature, fan), all on a 360×360 round screen.
 
 **Web page:** https://va3mw.github.io/SliceOled/
 
@@ -26,7 +27,7 @@ the radio is doing.
 
 ## What you see
 
-Turn the knob to switch between two screens.
+Turn the knob to step through four screens.
 
 **1. Radio**
 
@@ -38,9 +39,31 @@ Turn the knob to switch between two screens.
 | Starting up | **Starting** (the radio answers but isn't ready yet) |
 | Switched off or unplugged | **Radio off** |
 
-When you key up, the display jumps to the Radio screen by itself.
+**2. Meters**
 
-**2. Setup**
+Four bar graphs, each with a peak marker: the **S-meter** on receive, **RF power** and
+**compression** (how hard the speech processor is working) on transmit, and **mic level**
+all the time, so you can set the mic gain before you key up.
+
+**3. Radio health**
+
+The radio's **supply voltage**, and on transmit its **lowest point** (the "TX low" line), so a
+weak power supply or thin cable shows up as a sag. Also the **PA temperature**, **fan speed**
+and, on radios that report them, **PA current**, **PA FET temperature** and **PA fault status**.
+Values turn amber or red when they're out of the normal range.
+
+<p align="center">
+  <img src="docs/screen-meters.png" width="360" alt="SliceOled Meters screen on transmit: RF power 92 W, mic -5 dB, compression 10 dB">
+  &nbsp;
+  <img src="docs/screen-health.png" width="360" alt="SliceOled Radio health screen: supply 13.95 V, TX low 13.41 V, PA 34 C, fan 1050 rpm">
+  <br>
+  <em>Meters (left) and Radio health (right)</em>
+</p>
+
+If you're on the Setup screen when you key up, the display jumps to the Radio screen by itself.
+The other screens stay where they are.
+
+**4. Setup**
 
 The display's web address, the radio it's watching, and the firmware version.
 
@@ -232,7 +255,7 @@ SliceOled uses the same open network API as SmartSDR and every other FlexRadio a
 |---|---|---|
 | Discovery broadcasts | UDP 4992 | Lists the radios on the network for the setup page |
 | API connection | TCP 4992 | Model, nickname, slices (frequency, mode, active/TX), connected stations, transmit state |
-| Meter stream (VITA-49) | UDP 4993 | Slice signal level, forward power, SWR and mic level, about 10 times a second |
+| Meter stream (VITA-49) | UDP 4993 | Slice signal level, forward power, SWR, mic level and compression (10–40 times a second), plus supply voltage, PA temperature and fan speed when they change |
 | Ping | ICMP | Telling "switched off" apart from "on but not ready" |
 
 The slice shown is the **active** slice on receive and the **TX** slice on transmit. The meters
@@ -246,7 +269,7 @@ readable.
 | `Flex.cpp` / `Flex.h` | FlexRadio API client: discovery, connection, slice and meter parsing | **No**, works on any ESP32 |
 | `Setup.cpp` / `Setup.h` | The web setup page and saved radio choice | **No** |
 | `SliceOled.ino` | Wi-Fi, the knob and the main loop | A little (knob pins) |
-| `UI.cpp` / `UI.h` | Screen layouts (S-meter arc, power, SWR and mic bars) | **Partly**: standard Arduino_GFX calls, laid out for a 360×360 round screen |
+| `UI.cpp` / `UI.h` | Screen layouts (S-meter arc, power, SWR and mic bars, the Meters and Health screens) | **Partly**: standard Arduino_GFX calls, laid out for a 360×360 round screen |
 | `Display_ST77916.*`, `Canvas16.h`, `esp_lcd_st77916.*` | Driver for this board's screen | **Yes**, replace for other screens |
 | `FreeSans*.h` | Fonts | No |
 | `config.h`, `secrets.h` | Your settings | No |
@@ -307,12 +330,15 @@ Please:
    works for my display. Prefer a well-known library (Arduino_GFX, Adafruit_GFX + the matching
    driver, U8g2 for monochrome OLEDs, or TFT_eSPI) and draw into an off-screen buffer that is sent
    to the screen in one go, so meters don't flicker.
-3. Redesign the two screens in UI.cpp to fit my display's size, shape and colours. Keep the same
+3. Redesign the four screens in UI.cpp to fit my display's size, shape and colours. Keep the same
    information, in this order of importance:
    - Receive: S-meter bar or arc with S1..S9 and S9+ marks and a 1 s peak hold, the S reading,
      slice letter and mode, frequency in MHz (e.g. 14.074.000).
    - Transmit: forward power bar with the watts number, SWR bar and number, mic level bar.
    - Status messages: Standby, Radio off, Starting, No radio, No Wi-Fi.
+   - Meters screen: bars with peak markers for S-meter, RF power, mic level and compression.
+   - Radio health screen: supply voltage and its lowest point on transmit, PA temperature,
+     fan speed (plus PA current, FET temperature and fault status where the radio reports them).
    - Setup screen: the display's IP address, sliceoled.local, the chosen radio, the version.
    If the screen is too small for everything, drop the less important items rather than
    making text unreadable.

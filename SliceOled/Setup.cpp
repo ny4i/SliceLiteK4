@@ -70,6 +70,16 @@ static void sendStatus() {
   snprintf(num, sizeof(num), "%.1f", flex.sDbm);
   j += "\"sDbm\":\""; j += num; j += "\",";
   j += "\"meterAgeMs\":"; j += String((long)(millis() - flex.meterMillis)); j += ',';
+  auto num1 = [&](const char* k, float v, const char* fmt) {
+    char b[24]; snprintf(b, sizeof(b), fmt, v);
+    j += '"'; j += k; j += "\":"; j += isnan(v) ? "null" : b; j += ',';
+  };
+  num1("supplyV", flex.supplyV, "%.2f");
+  num1("paTempC", flex.paTempC, "%.1f");
+  num1("paAmps", flex.paAmps, "%.1f");
+  num1("fanRpm", flex.fanRpm, "%.0f");
+  num1("compDb", flex.compDb, "%.1f");
+  j += "\"paStatus\":"; j += String(flex.paStatus); j += ',';
   j += "\"meterPackets\":"; j += String(flexPktCount); j += ',';
   j += "\"meterPacketsBad\":"; j += String(flexPktBad); j += ',';
   j += "\"found\":[";

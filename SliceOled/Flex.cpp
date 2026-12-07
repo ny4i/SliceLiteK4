@@ -18,6 +18,7 @@
 FlexInfo flex;
 
 static char radioIp[16] = "";
+static IPAddress radioAddr;           // radioIp parsed, for checking where meter packets come from
 static WiFiClient tcp;
 static WiFiUDP mudp, dudp;
 static bool autoPicked = false;     // radio chosen automatically (single discovered radio)
@@ -84,8 +85,10 @@ static char clientStation[MAX_CLIENTS][24];
 static bool clientGui[MAX_CLIENTS];      // a SmartSDR-type (GUI) client, not CAT / DAX / utilities
 
 static bool transmitting = false;
+static float compLo = NAN, compHi = NAN;   // COMPPEAK range over one transmission (logged)
 
-enum MeterKind : uint8_t { M_OTHER = 0, M_LEVEL, M_FWD, M_SWR, M_MIC, M_MICPEAK };
+enum MeterKind : uint8_t { M_OTHER = 0, M_LEVEL, M_FWD, M_SWR, M_MIC, M_MICPEAK, M_COMP,
+                           M_VPA, M_VCPU, M_PAAMPS, M_PATEMP, M_FET1, M_FET2, M_FAN, M_PASTAT };
 struct MeterDef {
   uint16_t id = 0;
   uint8_t kind = M_OTHER;
@@ -97,6 +100,7 @@ struct MeterDef {
 static const int MAX_METERS = 96;
 static MeterDef meters[MAX_METERS];
 static int meterCount = 0;
+static float fetC[2] = {NAN, NAN};
 
 static void resetModel() {
   for (auto& s : slices) s = Slice();
@@ -105,7 +109,10 @@ static void resetModel() {
   meterCount = 0;
   transmitting = false;
   flex.haveSlice = false;
-  flex.sDbm = flex.fwdW = flex.swr = flex.micDb = flex.micPeakDb = NAN;
+  flex.sDbm = flex.fwdW = flex.swr = flex.micDb = flex.micPeakDb = flex.compDb = NAN;
+  flex.supplyV = flex.supplyCpuV = flex.paAmps = flex.paTempC = flex.fetTempC = flex.fanRpm = NAN;
+  flex.paStatus = -1;
+  fetC[0] = fetC[1] = NAN;
   flex.station[0] = 0;
 }
 
@@ -185,10 +192,11 @@ static void handleInterlock(const char* msg) {
   if (!kv(msg, "state", v, sizeof(v))) return;
   // Switch as soon as PTT is requested rather than waiting for the radio to
   // finish its TX sequencing; stay in TX until it is back in receive.
-  if (!strcmp(v, "PTT_REQUESTED") || !strcmp(v, "TRANSMITTING") || !strcmp(v, "UNKEY_REQUESTED"))
-    transmitting = true;
-  else
-    transmitting = false;
+  bool was = transmitting;
+  transmitting = !strcmp(v, "PTT_REQUESTED") || !strcmp(v, "TRANSMITTING") || !strcmp(v, "UNKEY_REQUESTED");
+  if (transmitting && !was) compLo = compHi = NAN;
+  if (!transmitting && was && !isnan(compLo))
+    Serial.printf("Flex: TX COMPPEAK %.1f .. %.1f dB\n", compLo, compHi);
   static char lastState[24] = "";
   if (strcmp(v, lastState)) {
     Serial.printf("Flex: %lu ms interlock %s\n",(unsigned long)millis(), v);
@@ -212,6 +220,17 @@ static void classify(MeterDef& m) {
   else if (strncmp(m.src, "TX", 2) == 0 && strcmp(m.nam, "SWR") == 0) m.kind = M_SWR;
   else if (strncmp(m.src, "COD", 3) == 0 && strcmp(m.nam, "MIC") == 0) m.kind = M_MIC;
   else if (strncmp(m.src, "COD", 3) == 0 && strcmp(m.nam, "MICPEAK") == 0) m.kind = M_MICPEAK;
+  else if (strncmp(m.src, "TX", 2) == 0 && strcmp(m.nam, "COMPPEAK") == 0) m.kind = M_COMP;
+  else if (strncmp(m.src, "TX", 2) == 0 && strcmp(m.nam, "PATEMP") == 0) m.kind = M_PATEMP;
+  else if (strncmp(m.src, "RAD", 3) == 0) {
+    if (!strcmp(m.nam, "+13.8A")) m.kind = M_VPA;
+    else if (!strcmp(m.nam, "+13.8B")) m.kind = M_VCPU;
+    else if (!strcmp(m.nam, "PACURRENT")) m.kind = M_PAAMPS;
+    else if (!strcmp(m.nam, "PAFETQ1TEMP")) m.kind = M_FET1;
+    else if (!strcmp(m.nam, "PAFETQ2TEMP")) m.kind = M_FET2;
+    else if (!strcmp(m.nam, "MAINFAN")) m.kind = M_FAN;
+    else if (!strcmp(m.nam, "PASTAT")) m.kind = M_PASTAT;
+  }
 }
 
 // "meter 12.src=TX-#12.num=1#12.nam=FWDPWR#..."  or  "meter 12 removed"
@@ -349,13 +368,33 @@ static bool handleMeterPacket(const uint8_t* d, int len) {
     int16_t raw = (int16_t)((d[i + 2] << 8) | d[i + 3]);
     MeterDef* m = meterById(id, false);
     if (!m || m->kind == M_OTHER) continue;
-    float v = raw / 128.0f;                       // dBm, dBFS and SWR all use 1/128
+    // Scaling by unit (as FlexLib): dBm / dBFS / SWR 1/128, volts and amps
+    // 1/256, degrees C 1/64, RPM and fault bits unscaled.
+    float v = raw / 128.0f;
+    switch (m->kind) {
+      case M_VPA: case M_VCPU: case M_PAAMPS: v = raw / 256.0f; break;
+      case M_PATEMP: case M_FET1: case M_FET2: v = raw / 64.0f; break;
+      case M_FAN: case M_PASTAT: v = raw; break;
+      default: break;
+    }
     switch (m->kind) {
       case M_LEVEL:   levelDbm[m->slice] = v; break;
       case M_FWD:     flex.fwdW = powf(10.0f, (v - 30.0f) / 10.0f); break;
       case M_SWR:     flex.swr = v; break;
       case M_MIC:     flex.micDb = v; break;
       case M_MICPEAK: flex.micPeakDb = v; break;
+      case M_COMP:
+        flex.compDb = v;
+        if (transmitting) { compLo = isnan(compLo) ? v : min(compLo, v); compHi = isnan(compHi) ? v : max(compHi, v); }
+        break;
+      case M_VPA:     flex.supplyV = v; break;
+      case M_VCPU:    flex.supplyCpuV = v; break;
+      case M_PAAMPS:  flex.paAmps = v; break;
+      case M_PATEMP:  flex.paTempC = v; break;
+      case M_FET1:    fetC[0] = v; flex.fetTempC = isnan(fetC[1]) ? v : max(v, fetC[1]); break;
+      case M_FET2:    fetC[1] = v; flex.fetTempC = isnan(fetC[0]) ? v : max(v, fetC[0]); break;
+      case M_FAN:     flex.fanRpm = v; break;
+      case M_PASTAT:  flex.paStatus = (uint16_t)raw; break;
       default: break;
     }
   }
@@ -467,6 +506,7 @@ void flexSetRadio(const char* ip, bool automatic) {
   dropTcp("radio changed");
   stopPing();
   strlcpy(radioIp, ip, sizeof(radioIp));
+  if (!radioAddr.fromString(radioIp)) radioAddr = IPAddress();
   autoPicked = automatic;
   flex.model[0] = flex.nickname[0] = 0;
   radioSerial[0] = 0;
@@ -576,6 +616,18 @@ bool flexLoop() {
     int len;
     while ((len = mudp.parsePacket()) > 0) {
       int r = mudp.read(pkt, sizeof(pkt));
+      // Only our radio's meters: another radio (or another program's session)
+      // sending to this port uses different meter numbers and would mix in
+      // wrong readings.
+      IPAddress from = mudp.remoteIP();
+      if (from != radioAddr) {
+        static uint32_t lastForeign = 0;
+        if (millis() - lastForeign > 60000) {
+          lastForeign = millis();
+          Serial.printf("Flex: ignoring meter packets from %s\n", from.toString().c_str());
+        }
+        continue;
+      }
       if (r > 0 && tcpUp && handleMeterPacket(pkt, r)) { lastRxMs = millis(); changed = true; }
     }
   }
@@ -595,12 +647,12 @@ bool flexLoop() {
   if (tcpUp) pickSlice();
   FlexState st = computeState();
 
-  // Operator on but no meter data for 10 s (seen when the radio has only just
-  // booted): ask for the meter stream again. Harmless if it was only quiet.
+  // Operator on but no meter data for 4 s (the radio sometimes does not start the
+  // stream on the first request): ask for it again. Harmless if it was only quiet.
   static uint32_t lastMeterAsk = 0;
-  if (tcpUp && (st == FLEX_RX || st == FLEX_TX) && now - lastConnectTry > 10000 &&
-      now - flex.meterMillis > 10000 && now - lastMeterAsk > 10000) {
-    Serial.println("Flex: no meter data for 10 s, asking again");
+  if (tcpUp && (st == FLEX_RX || st == FLEX_TX) && now - lastConnectTry > 4000 &&
+      (int32_t)(millis() - flex.meterMillis) > 4000 && now - lastMeterAsk > 10000) {
+    Serial.println("Flex: no meter data, asking again");
     lastMeterAsk = now;
     char cmd[40];
     snprintf(cmd, sizeof(cmd), "client udpport %d", FLEX_METER_PORT);

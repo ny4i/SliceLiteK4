@@ -34,8 +34,8 @@ anything.
 - Keep Flex.cpp, Flex.h, Setup.cpp and Setup.h unchanged. They are the FlexRadio API client
   (discovery, TCP 4992 status, VITA-49 meters on UDP) and the web setup page. They don't depend
   on the screen. The client must stay read-only: never send a command that changes the radio.
-- Keep the web setup page, the saved radio choice, and the automatic jump to the Radio screen
-  when transmit starts.
+- Keep the web setup page, the saved radio choice, and the automatic jump from the Setup screen
+  to the Radio screen when transmit starts.
 - Keep Wi-Fi details in secrets.h only (git ignores it). Never put my password in another file.
 
 ## What to change
@@ -48,7 +48,8 @@ anything.
    buffer fits in RAM; use PSRAM for large colour screens if the board has it.
    For I2C OLEDs, set the bus to 400 kHz (or higher if the controller allows) so 10+ frames a
    second are possible.
-2. Screen layouts in UI.cpp: redesign both screens for my display's size, shape and colours.
+2. Screen layouts in UI.cpp: redesign the four screens (Radio, Meters, Radio health, Setup) for
+   my display's size, shape and colours.
    Keep uiInit(), uiSplash() and uiDraw() with the same signatures so SliceOled.ino keeps working.
    Information, most important first:
    - Receive: S-meter (arc on round screens, bar on rectangular) scaled S0..S9 over the first
@@ -58,6 +59,11 @@ anything.
    - Transmit: forward power bar or arc with the full-scale from flex.powerFullScaleW and the
      peak watts as a number; SWR bar (1.0 to 3.0) and number; mic level bar (-40 to +5 dB).
    - States from flex.state: Standby, Radio off, Starting, No radio, No Wi-Fi, Looking.
+   - Meters screen: bars with peak markers for S-meter (receive), RF power and compression
+     (transmit, compression = max(0, flex.compDb) on a 0-25 dB scale) and mic level (always).
+   - Radio health screen: flex.supplyV and its lowest value during the last transmission,
+     flex.paTempC, flex.fanRpm, and flex.paAmps / flex.fetTempC / flex.paStatus when they are
+     not NAN / -1 (some radios don't report them). On a small screen this can be a list.
    - Setup screen: the display's IP address, "sliceoled.local", the chosen radio's nickname,
      model and IP, and the firmware version.
    On a small screen, drop the least important items rather than using text too small to read.

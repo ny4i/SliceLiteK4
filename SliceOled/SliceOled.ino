@@ -4,9 +4,13 @@
 // Turn the knob to change screens:
 //   1. Radio: S-meter, slice, mode and frequency on receive; forward power,
 //      SWR and mic level on transmit; standby / powered-off messages otherwise
-//   2. Setup: the web address for choosing the radio (shown automatically
+//   2. Meters: bar graphs for S-meter, RF power, mic level and compression
+//   3. Radio health: supply voltage (and its lowest point on transmit), PA
+//      current and temperature, fan speed, PA fault status
+//   4. Setup: the web address for choosing the radio (shown automatically
 //      at start-up if no radio has been chosen yet)
-// When the radio starts transmitting, the display jumps to the Radio screen.
+// When the radio starts transmitting while the Setup screen is showing, the
+// display jumps to the Radio screen; the other screens stay where they are.
 //
 // The radio connection is read-only: a non-GUI API client that only
 // subscribes to status and meters, so it never takes a SmartSDR slot and
@@ -100,7 +104,7 @@ void loop() {
 
   // ---- Radio ----
   FlexState before = flex.state;
-  if (flexLoop() && screen == SCREEN_RADIO) dirty = true;
+  if (flexLoop() && screen != SCREEN_SETUP) dirty = true;
   if (flex.state != before) {
     Serial.printf("Flex: state %d -> %d\n", before, flex.state);
     dirty = true;
@@ -118,10 +122,10 @@ void loop() {
     lastDraw = 0;                 // respond immediately
   }
 
-  // ---- Jump to the radio screen when transmit starts ----
+  // ---- Jump from the Setup screen to the Radio screen when transmit starts ----
   static bool wasTx = false;
   bool isTx = flex.state == FLEX_TX;
-  if (isTx && !wasTx && screen != SCREEN_RADIO) {
+  if (isTx && !wasTx && screen == SCREEN_SETUP) {
     screen = SCREEN_RADIO;
     dirty = true;
     lastDraw = 0;
@@ -143,7 +147,7 @@ void loop() {
   }
 
   // ---- Redraw: ~15 fps while radio meters are live, otherwise ~6 fps ----
-  bool live = screen == SCREEN_RADIO && (flex.state == FLEX_RX || flex.state == FLEX_TX);
+  bool live = (screen == SCREEN_RADIO || screen == SCREEN_METERS) && (flex.state == FLEX_RX || flex.state == FLEX_TX);
   uint32_t minGap = live ? 66 : 150;
   if (live) dirty = true;         // keep the meter falling smoothly between packets
   if (dirty && (now - lastDraw >= minGap || lastDraw == 0)) {

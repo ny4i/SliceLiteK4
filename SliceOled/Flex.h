@@ -45,6 +45,16 @@ struct FlexInfo {
   float swr = NAN;
   float micDb = NAN;          // mic level, dBFS (average)
   float micPeakDb = NAN;      // mic level, dBFS (peak)
+  float compDb = NAN;         // speech processor (COMPPEAK), dB as the radio reports it
+
+  // Radio health (NAN / -1 when the radio does not report it)
+  float supplyV = NAN;        // +13.8A: input voltage at the PA (sags on transmit)
+  float supplyCpuV = NAN;     // +13.8B: input voltage at the CPU
+  float paAmps = NAN;         // PA current
+  float paTempC = NAN;        // PA temperature
+  float fetTempC = NAN;       // hotter of the PA FETs (Aurora)
+  float fanRpm = NAN;         // main fan
+  int paStatus = -1;          // PA fault bits, 0 = OK
   uint32_t meterMillis = 0;   // when meters last arrived
 };
 

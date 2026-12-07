@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-enum Screen { SCREEN_RADIO = 0, SCREEN_SETUP, SCREEN_COUNT };
+enum Screen { SCREEN_RADIO = 0, SCREEN_METERS, SCREEN_HEALTH, SCREEN_SETUP, SCREEN_COUNT };
 
 struct UiStatus {
   bool wifiOk;

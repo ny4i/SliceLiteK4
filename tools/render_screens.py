@@ -1,4 +1,4 @@
-"""Render the SliceOled screens (Radio RX, Radio TX and Setup) to PNG on a PC.
+"""Render the SliceOled screens (Radio RX / TX, Meters, Health and Setup) to PNG on a PC.
 
 Mirrors the drawing code in SliceOled/UI.cpp and uses the same GFX fonts, so
 the pictures match the display pixel for pixel (apart from tiny differences in
@@ -6,7 +6,8 @@ how triangles are filled). Used to make the screenshots in the README.
 
     python tools/render_screens.py        (needs Pillow: pip install pillow)
 
-Writes docs/screen-rx.png, docs/screen-tx.png and docs/screen-setup.png.
+Writes docs/screen-rx.png, screen-tx.png, screen-meters.png, screen-health.png
+and screen-setup.png.
 """
 import math
 import os
@@ -197,7 +198,7 @@ def fmt_freq(mhz):
     return "%d.%03d.%03d" % (hz // 1000000, (hz // 1000) % 1000, hz % 1000)
 
 
-def dots(s, active, count=2):
+def dots(s, active, count=4):
     for i in range(count):
         x, y = CX + i * 16 - (count - 1) * 8, H - 24
         s.circle(x, y, 4, TEXT if i == active else MUTED, fill=(i == active))
@@ -263,7 +264,83 @@ def draw_setup(ip, nickname, model, radio_ip):
     s.text_c(name, CX, 248, B12, TEXT)
     s.text_c(radio_ip, CX, 272, F9, MUTED)
     s.text_c("version " + fw_version(), CX, 306, F9, MUTED)
+    dots(s, 3)
+    return s.img
+
+
+ROW_HALF = 112
+
+
+def comp_frac(db): return clamp(db / 25, 0, 1)
+def comp_col(f): return OK_COL if f <= 15 / 25 else (PWR_COL if f <= 20 / 25 else WARN)
+
+
+def row_text(s, y, label, value, col):
+    s.text(label, CX - ROW_HALF, y, F9, MUTED)
+    s.text(value, CX + ROW_HALF - s.text_width(value, B12), y, B12, col)
+
+
+def draw_meters(tx, s_dbm, s_peak, fwd_w, peak_w, fs, mic_db, mic_peak, comp, comp_peak):
+    s = Screen()
+    s.circle(CX, CY, 173, DIM)
+    s.text_c("meters", CX, 58, F9, MUTED)
+    y0, dy, bh = 98, 52, 12
+    if tx or s_peak is None:
+        row_text(s, y0, "S-METER", "--", MUTED)
+        hbar(s, CX, y0 + 8, ROW_HALF, bh, None, None, s_col)
+    else:
+        d = s_peak
+        t = "S%d" % clamp(math.floor((d + 127) / 6), 0, 9) if d <= -73 else "S9+%d" % lround(d + 73)
+        row_text(s, y0, "S-METER", t, OVER_COL if d > -73 else TEXT)
+        hbar(s, CX, y0 + 8, ROW_HALF, bh, s_frac(s_dbm), s_frac(s_peak), s_col)
+    if tx:
+        row_text(s, y0 + dy, "RF POWER", ("%.1f W" if peak_w < 10 else "%.0f W") % peak_w, PWR_COL)
+        hbar(s, CX, y0 + dy + 8, ROW_HALF, bh, clamp(fwd_w / fs, 0, 1), clamp(peak_w / fs, 0, 1), pwr_col)
+    else:
+        row_text(s, y0 + dy, "RF POWER", "--", MUTED)
+        hbar(s, CX, y0 + dy + 8, ROW_HALF, bh, None, None, pwr_col)
+    row_text(s, y0 + 2 * dy, "MIC", "%.0f dB" % mic_peak, mic_col(mic_frac(mic_peak)))
+    hbar(s, CX, y0 + 2 * dy + 8, ROW_HALF, bh, mic_frac(mic_db), mic_frac(mic_peak), mic_col)
+    if tx:
+        row_text(s, y0 + 3 * dy, "COMP", "%.0f dB" % comp_peak, comp_col(comp_frac(comp_peak)))
+        hbar(s, CX, y0 + 3 * dy + 8, ROW_HALF, bh, comp_frac(comp), comp_frac(comp_peak), comp_col)
+    else:
+        row_text(s, y0 + 3 * dy, "COMP", "--", MUTED)
+        hbar(s, CX, y0 + 3 * dy + 8, ROW_HALF, bh, None, None, comp_col)
+    badge(s, CX, 306, "TX" if tx else "RX", TX_COL if tx else RX_COL)
     dots(s, 1)
+    return s.img
+
+
+def volt_col(v): return WARN if (v < 12.5 or v > 14.8) else (PWR_COL if v < 13.0 else OK_COL)
+def temp_col(c): return WARN if c > 70 else (PWR_COL if c > 55 else TEXT)
+
+
+def draw_health(name, supply, tx_low, pa_amps, pa_temp, fet_temp, fan, pa_status, state="RX"):
+    s = Screen()
+    s.circle(CX, CY, 173, DIM)
+    s.text_c("radio health", CX, 58, F9, MUTED)
+    s.text_c(name, CX, 92, B12, TEXT)
+    rows = [("Supply", "%.2f V" % supply, volt_col(supply))]
+    if tx_low is not None: rows.append(("TX low", "%.2f V" % tx_low, volt_col(tx_low)))
+    if pa_amps is not None: rows.append(("PA current", "%.1f A" % pa_amps, TEXT))
+    rows.append(("PA temp", "%.0f C" % pa_temp, temp_col(pa_temp)))
+    if fet_temp is not None: rows.append(("PA FETs", "%.0f C" % fet_temp, temp_col(fet_temp)))
+    rows.append(("Fan", "%.0f rpm" % fan, TEXT))
+    n = len(rows)
+    dy = min(34, 140 // (n - 1)) if n > 1 else 0
+    y = 130 + (140 - dy * (n - 1)) // 2
+    for label, value, col in rows:
+        s.text(label, CX - ROW_HALF, y, F12, MUTED)
+        s.text(value, CX + ROW_HALF - s.text_width(value, B12), y, B12, col)
+        y += dy
+    if pa_status is not None and pa_status > 0:
+        badge(s, CX, 306, "PA FAULT %X" % pa_status, WARN)
+    elif pa_status == 0:
+        badge(s, CX, 306, "PA OK", OK_COL)
+    else:
+        badge(s, CX, 306, state, {"TX": TX_COL, "RX": RX_COL}.get(state, PWR_COL))
+    dots(s, 2)
     return s.img
 
 
@@ -294,4 +371,10 @@ if __name__ == "__main__":
     framed(tx).save(os.path.join(docs, "screen-tx.png"))
     setup = draw_setup(ip="192.168.1.142", nickname="Shack", model="FLEX-6600", radio_ip="192.168.1.50")
     framed(setup).save(os.path.join(docs, "screen-setup.png"))
-    print("wrote docs/screen-rx.png, docs/screen-tx.png and docs/screen-setup.png")
+    meters = draw_meters(tx=True, s_dbm=None, s_peak=None, fwd_w=78, peak_w=92, fs=120,
+                         mic_db=-14, mic_peak=-5, comp=7, comp_peak=10)
+    framed(meters).save(os.path.join(docs, "screen-meters.png"))
+    health = draw_health(name="Shack  FLEX-6600", supply=13.95, tx_low=13.41, pa_amps=None,
+                         pa_temp=34, fet_temp=None, fan=1050, pa_status=None, state="RX")
+    framed(health).save(os.path.join(docs, "screen-health.png"))
+    print("wrote docs/screen-rx/tx/meters/health/setup.png")

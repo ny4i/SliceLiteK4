@@ -307,7 +307,161 @@ static void drawRadio(const UiStatus& st) {
   dots(SCREEN_RADIO);
 }
 
-// ---- screen 2: how to reach the setup page ----
+// ---- shared: what to show when there is nothing live ----
+static const char* stateWord(uint16_t& col) {
+  col = TEXT;
+  switch (flex.state) {
+    case FLEX_NO_WIFI:  col = WARN;    return "No Wi-Fi";
+    case FLEX_CHECKING:                return "Looking";
+    case FLEX_OFF:      col = WARN;    return "Radio off";
+    case FLEX_NO_API:   col = PWR_COL; return "Starting";
+    case FLEX_NO_RADIO:                return "No radio";
+    case FLEX_STANDBY:  col = PWR_COL; return "Standby";
+    case FLEX_RX:       col = RX_COL;  return "Receiving";
+    case FLEX_TX:       col = TX_COL;  return "Transmitting";
+  }
+  return "";
+}
+
+static void notLive(const char* title, const char* l1, const char* l2, int screen) {
+  ring(CX, CY, 173, 1, DIM);
+  textC(title, CX, 66, &FreeSans9pt7b, MUTED);
+  uint16_t col;
+  const char* w = stateWord(col);
+  textC(w, CX, 168, &FreeSansBold18pt7b, col);
+  if (l1) textC(l1, CX, 204, &FreeSans9pt7b, MUTED);
+  if (l2) textC(l2, CX, 226, &FreeSans9pt7b, MUTED);
+  dots(screen);
+}
+
+// One labelled row: label left, value right, optional bar underneath.
+static const int ROW_HALF = 112;
+static void rowText(int y, const char* label, const char* value, uint16_t valCol) {
+  text(label, CX - ROW_HALF, y, &FreeSans9pt7b, MUTED);
+  text(value, CX + ROW_HALF - textWidth(value, &FreeSansBold12pt7b), y, &FreeSansBold12pt7b, valCol);
+}
+
+// ---- screen 2: bar graphs - S-meter, RF power, mic, compression ----
+static Needle mS = newSNeedle(), mPwr, mMic = newMicNeedle(), mComp = newMicNeedle();
+
+static float compFrac(float db) { return isnan(db) ? NAN : constrain(db / 25.0f, 0.0f, 1.0f); }   // 0 .. 25 dB
+static uint16_t compCol(float f) { return f <= 15.0f / 25 ? OK_COL : (f <= 20.0f / 25 ? PWR_COL : WARN); }
+
+static void drawMeters() {
+  bool rx = flex.state == FLEX_RX, tx = flex.state == FLEX_TX;
+  if (!rx && !tx) {
+    notLive("meters", flex.state == FLEX_STANDBY ? "meters show when SmartSDR" : nullptr,
+            flex.state == FLEX_STANDBY ? "is connected to the radio" : nullptr, SCREEN_METERS);
+    mS = newSNeedle(); mPwr = Needle(); mMic = newMicNeedle(); mComp = newMicNeedle();
+    return;
+  }
+  ring(CX, CY, 173, 1, DIM);
+  textC("meters", CX, 58, &FreeSans9pt7b, MUTED);
+  char buf[24];
+  const int BAR_H = 12, Y0 = 98, DY = 52;
+
+  // S-meter (receive only; blank while transmitting, as SmartSDR does)
+  mS.update(rx && flex.haveSlice ? flex.sDbm : NAN, 40.0f);
+  float d = mS.peak;
+  if (isnan(d)) snprintf(buf, sizeof(buf), "--");
+  else if (d <= -73.0f) snprintf(buf, sizeof(buf), "S%d", (int)constrain(floorf((d + 127.0f) / 6.0f), 0, 9));
+  else snprintf(buf, sizeof(buf), "S9+%d", (int)lroundf(d + 73.0f));
+  rowText(Y0, "S-METER", buf, isnan(d) ? MUTED : (d > -73.0f ? OVER_COL : TEXT));
+  hBar(CX, Y0 + 8, ROW_HALF, BAR_H, sFrac(mS.disp), sFrac(mS.peak), sCol);
+
+  // RF power (transmit only)
+  float fs = flex.powerFullScaleW;
+  mPwr.update(tx ? flex.fwdW : NAN, fs * 0.6f);
+  float w = mPwr.peak;
+  if (isnan(w)) snprintf(buf, sizeof(buf), "--");
+  else snprintf(buf, sizeof(buf), w < 10 ? "%.1f W" : "%.0f W", w);
+  rowText(Y0 + DY, "RF POWER", buf, isnan(w) ? MUTED : PWR_COL);
+  hBar(CX, Y0 + DY + 8, ROW_HALF, BAR_H, isnan(mPwr.disp) ? NAN : constrain(mPwr.disp / fs, 0.0f, 1.0f),
+       isnan(w) ? NAN : constrain(w / fs, 0.0f, 1.0f), pwrCol);
+
+  // Mic level (live on receive too, so the level can be set before keying)
+  mMic.update(flex.micPeakDb, 30.0f);
+  float m = mMic.peak;
+  if (isnan(m) || m < -100) snprintf(buf, sizeof(buf), "--");
+  else snprintf(buf, sizeof(buf), "%.0f dB", m);
+  rowText(Y0 + 2 * DY, "MIC", buf, (isnan(m) || m < -100) ? MUTED : micCol(micFrac(m)));
+  hBar(CX, Y0 + 2 * DY + 8, ROW_HALF, BAR_H, micFrac(flex.micDb), micFrac(mMic.peak), micCol);
+
+  // Compression: level into the speech clipper above 0 dBFS (transmit only)
+  float c = tx && !isnan(flex.compDb) ? max(0.0f, flex.compDb) : NAN;
+  mComp.update(c, 20.0f);
+  float cp = mComp.peak;
+  if (isnan(cp)) snprintf(buf, sizeof(buf), "--");
+  else snprintf(buf, sizeof(buf), "%.0f dB", cp);
+  rowText(Y0 + 3 * DY, "COMP", buf, isnan(cp) ? MUTED : compCol(compFrac(cp)));
+  hBar(CX, Y0 + 3 * DY + 8, ROW_HALF, BAR_H, compFrac(mComp.disp), compFrac(cp), compCol);
+
+  badge(CX, 306, tx ? "TX" : "RX", tx ? TX_COL : RX_COL);
+  dots(SCREEN_METERS);
+}
+
+// ---- screen 3: radio health - supply, PA, fan ----
+static float txLowV = NAN;        // lowest supply voltage during the last transmission
+static bool healthWasTx = false;
+
+static uint16_t voltCol(float v) { return (v < 12.5f || v > 14.8f) ? WARN : (v < 13.0f ? PWR_COL : OK_COL); }
+static uint16_t tempCol(float c) { return c > 70 ? WARN : (c > 55 ? PWR_COL : TEXT); }
+
+static void trackHealth() {       // called every frame from uiDraw, whatever the screen
+  bool tx = flex.state == FLEX_TX;
+  if (tx && !healthWasTx) txLowV = NAN;
+  if (tx && !isnan(flex.supplyV)) txLowV = isnan(txLowV) ? flex.supplyV : min(txLowV, flex.supplyV);
+  healthWasTx = tx;
+  if (flex.state != FLEX_TX && flex.state != FLEX_RX && flex.state != FLEX_STANDBY) txLowV = NAN;
+}
+
+static void drawHealth() {
+  if (flex.state != FLEX_RX && flex.state != FLEX_TX && flex.state != FLEX_STANDBY) {
+    notLive("radio health", "readings show once the", "display is connected", SCREEN_HEALTH);
+    return;
+  }
+  ring(CX, CY, 173, 1, DIM);
+  textC("radio health", CX, 58, &FreeSans9pt7b, MUTED);
+  char name[48];
+  snprintf(name, sizeof(name), "%s", flex.nickname[0] ? flex.nickname : "FlexRadio");
+  if (flex.model[0]) { strlcat(name, "  ", sizeof(name)); strlcat(name, flex.model, sizeof(name)); }
+  if (textWidth(name, &FreeSansBold12pt7b) > 250) snprintf(name, sizeof(name), "%s", flex.model);
+  textC(name, CX, 92, &FreeSansBold12pt7b, TEXT);
+
+  struct Row { const char* label; char value[16]; uint16_t col; };
+  Row rows[6]; int n = 0;
+  auto add = [&](const char* label, uint16_t col, const char* fmt, float v) {
+    if (n >= 6) return;
+    rows[n].label = label; rows[n].col = col;
+    if (isnan(v)) { strlcpy(rows[n].value, "--", sizeof(rows[n].value)); rows[n].col = MUTED; }
+    else snprintf(rows[n].value, sizeof(rows[n].value), fmt, v);
+    n++;
+  };
+  add("Supply", isnan(flex.supplyV) ? MUTED : voltCol(flex.supplyV), "%.2f V", flex.supplyV);
+  if (!isnan(txLowV)) add("TX low", voltCol(txLowV), "%.2f V", txLowV);
+  if (!isnan(flex.paAmps)) add("PA current", TEXT, "%.1f A", flex.paAmps);
+  add("PA temp", isnan(flex.paTempC) ? MUTED : tempCol(flex.paTempC), "%.0f C", flex.paTempC);
+  if (!isnan(flex.fetTempC)) add("PA FETs", tempCol(flex.fetTempC), "%.0f C", flex.fetTempC);
+  add("Fan", TEXT, "%.0f rpm", flex.fanRpm);
+
+  // Spread the rows between y = 130 and 270
+  int dy = n > 1 ? min(34, 140 / (n - 1)) : 0;
+  int y = 130 + (140 - dy * (n - 1)) / 2;
+  for (int i = 0; i < n; i++, y += dy) {
+    text(rows[i].label, CX - ROW_HALF, y, &FreeSans12pt7b, MUTED);
+    text(rows[i].value, CX + ROW_HALF - textWidth(rows[i].value, &FreeSansBold12pt7b), y, &FreeSansBold12pt7b, rows[i].col);
+  }
+
+  if (flex.paStatus > 0) {
+    char b[16]; snprintf(b, sizeof(b), "PA FAULT %X", flex.paStatus);
+    badge(CX, 306, b, WARN);
+  } else if (flex.paStatus == 0) badge(CX, 306, "PA OK", OK_COL);
+  else badge(CX, 306, flex.state == FLEX_TX ? "TX" : (flex.state == FLEX_RX ? "RX" : "STBY"),
+             flex.state == FLEX_TX ? TX_COL : (flex.state == FLEX_RX ? RX_COL : PWR_COL));
+  dots(SCREEN_HEALTH);
+}
+
+// ---- screen 4: how to reach the setup page ----
 static void drawSetup(const UiStatus& st) {
   ring(CX, CY, 173, 1, DIM);
   textC("setup", CX, 66, &FreeSans9pt7b, MUTED);
@@ -366,7 +520,10 @@ void uiSplash(const char* line1, const char* line2) {
 
 void uiDraw(int screen, const UiStatus& st) {
   gfx->fillScreen(BLACK);
+  trackHealth();
   switch (screen) {
+    case SCREEN_METERS:  drawMeters();    break;
+    case SCREEN_HEALTH:  drawHealth();    break;
     case SCREEN_SETUP:   drawSetup(st);   break;
     default:             drawRadio(st);   break;
   }

@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SliceOled</title>
-<meta name="description" content="A round desk S-meter, power, SWR and mic display for FlexRadio, on the Waveshare ESP32-S3 Knob. Read-only, uses no SmartSDR slot.">
+<meta name="description" content="A round desk S-meter, power, SWR, mic, compression and radio health display for FlexRadio, on the Waveshare ESP32-S3 Knob. Read-only, uses no SmartSDR slot.">
 <meta property="og:title" content="SliceOled: a round desk meter for FlexRadio">
-<meta property="og:description" content="S-meter on receive; power, SWR and mic on transmit. Waveshare ESP32-S3 Knob 1.8, Arduino, MIT.">
+<meta property="og:description" content="S-meter on receive; power, SWR and mic on transmit; bar meters and radio health. Waveshare ESP32-S3 Knob 1.8, Arduino, MIT.">
 <meta property="og:image" content="https://va3mw.github.io/SliceOled/screen-rx.png">
 <style>
   :root {
@@ -93,16 +93,20 @@
 </section>
 
 <h2>What you see</h2>
-<p class="muted">Turn the knob to switch between the Radio and Setup screens. When you key up, it jumps to the Radio screen by itself.</p>
+<p class="muted">Turn the knob to step through four screens: Radio, Meters, Radio health and Setup. If you key up while on Setup, it jumps to the Radio screen by itself.</p>
 <div class="shots">
   <figure class="shot"><img src="screen-rx.png" alt="Receive screen: S9+12, -61 dBm, slice A USB, 14.225.000"><figcaption>Receive</figcaption></figure>
   <figure class="shot"><img src="screen-tx.png" alt="Transmit screen: 86 W, SWR 1.32, mic -6 dB, 14.225.000"><figcaption>Transmit</figcaption></figure>
+  <figure class="shot"><img src="screen-meters.png" alt="Meters screen on transmit: RF power 92 W, mic -5 dB, compression 10 dB"><figcaption>Meters</figcaption></figure>
+  <figure class="shot"><img src="screen-health.png" alt="Radio health screen: supply 13.95 V, TX low 13.41 V, PA 34 C, fan 1050 rpm"><figcaption>Radio health</figcaption></figure>
   <figure class="shot"><img src="screen-setup.png" alt="Setup screen: the display's IP address 192.168.1.142 and the chosen radio"><figcaption>Setup</figcaption></figure>
 </div>
 
 <div class="cards" style="margin-top:22px">
   <div class="card"><h3>Receive</h3><p>Curved S-meter from S1 to S9+60 with a one-second peak hold, the S reading and dBm, slice letter and mode, frequency and SmartSDR station.</p></div>
   <div class="card"><h3>Transmit</h3><p>Forward power on the arc: 0–120 W, or 0–600 W for a 500 W Aurora, picked from the serial number. SWR and mic level bars below.</p></div>
+  <div class="card"><h3>Meters</h3><p>Bar graphs with peak markers: S-meter, RF power, mic level (live on receive, so you can set it before keying) and speech-processor compression.</p></div>
+  <div class="card"><h3>Radio health</h3><p>Supply voltage and its lowest point on transmit, PA temperature and fan speed, plus PA current and fault status on radios that report them.</p></div>
   <div class="card"><h3>Status</h3><p>Standby when no SmartSDR is connected, Starting while the radio boots, Radio off when it doesn't answer.</p></div>
 </div>
 
@@ -115,7 +119,7 @@
   <tr><th>What</th><th>Port</th><th>Used for</th></tr>
   <tr><td>Discovery broadcasts</td><td>UDP 4992</td><td>Listing the radios on your network on the setup page</td></tr>
   <tr><td>API connection</td><td>TCP 4992</td><td>Model, slices, frequency, mode, transmit state</td></tr>
-  <tr><td>Meter stream</td><td>UDP 4993</td><td>Signal level, power, SWR, mic, about 10 times a second</td></tr>
+  <tr><td>Meter stream</td><td>UDP 4993</td><td>Signal level, power, SWR, mic and compression 10–40 times a second; supply voltage, PA temperature and fan when they change</td></tr>
 </table>
 
 <h2 id="build">Build one: step by step</h2>
@@ -213,12 +217,15 @@ Please:
    works for my display. Prefer a well-known library (Arduino_GFX, Adafruit_GFX + the matching
    driver, U8g2 for monochrome OLEDs, or TFT_eSPI) and draw into an off-screen buffer that is sent
    to the screen in one go, so meters don't flicker.
-3. Redesign the two screens in UI.cpp to fit my display's size, shape and colours. Keep the same
+3. Redesign the four screens in UI.cpp to fit my display's size, shape and colours. Keep the same
    information, in this order of importance:
    - Receive: S-meter bar or arc with S1..S9 and S9+ marks and a 1 s peak hold, the S reading,
      slice letter and mode, frequency in MHz (e.g. 14.074.000).
    - Transmit: forward power bar with the watts number, SWR bar and number, mic level bar.
    - Status messages: Standby, Radio off, Starting, No radio, No Wi-Fi.
+   - Meters screen: bars with peak markers for S-meter, RF power, mic level and compression.
+   - Radio health screen: supply voltage and its lowest point on transmit, PA temperature,
+     fan speed (plus PA current, FET temperature and fault status where the radio reports them).
    - Setup screen: the display's IP address, sliceoled.local, the chosen radio, the version.
    If the screen is too small for everything, drop the less important items rather than
    making text unreadable.
