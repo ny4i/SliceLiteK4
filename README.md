@@ -1,8 +1,8 @@
-﻿# SliceOled
+# SliceOled
 
 A small round desk meter for your **FlexRadio**. It shows the S-meter of the slice you're on
 when you receive, and forward power, SWR and mic level when you transmit, all on a
-360Ã—360 round screen with a turning knob.
+360×360 round screen with a turning knob.
 
 **Web page:** https://va3mw.github.io/SliceOled/
 
@@ -33,7 +33,7 @@ Turn the knob to switch between two screens.
 | Radio is... | The screen shows |
 |---|---|
 | Receiving | A curved S-meter round the edge (S1 to S9+60), the S reading and dBm, the slice letter and mode, the frequency and the SmartSDR station name |
-| Transmitting | Forward power on the curved meter (0â€“120 W, or 0â€“600 W for a 500 W Aurora), the SWR and mic level bars, the TX slice and frequency |
+| Transmitting | Forward power on the curved meter (0–120 W, or 0–600 W for a 500 W Aurora), the SWR and mic level bars, the TX slice and frequency |
 | On, but no SmartSDR connected | **Standby** |
 | Starting up | **Starting** (the radio answers but isn't ready yet) |
 | Switched off or unplugged | **Radio off** |
@@ -91,12 +91,12 @@ Download and install **Arduino IDE 2** from https://www.arduino.cc/en/software.
 ### Step 2: Add ESP32 support
 
 1. Open the Arduino IDE.
-2. Go to **Tools â†’ Board â†’ Boards Manager**.
+2. Go to **Tools → Board → Boards Manager**.
 3. Search for **esp32** and install **esp32 by Espressif Systems** (tested with 3.3.x).
 
 ### Step 3: Install the display library
 
-Go to **Tools â†’ Manage Libraries**, search for **GFX Library for Arduino** by
+Go to **Tools → Manage Libraries**, search for **GFX Library for Arduino** by
 *moononournation* and install it (tested with 1.7.0).
 
 That's the only library you need.
@@ -123,7 +123,7 @@ anywhere. (Or, with git: `git clone https://github.com/va3mw/SliceOled`.)
 
 ### Step 6: Open the sketch and choose the board settings
 
-1. In the Arduino IDE, choose **File â†’ Open** and open `SliceOled/SliceOled.ino`.
+1. In the Arduino IDE, choose **File → Open** and open `SliceOled/SliceOled.ino`.
 2. Plug the board into your computer.
 3. Set these options in the **Tools** menu:
 
@@ -141,13 +141,13 @@ anywhere. (Or, with git: `git clone https://github.com/va3mw/SliceOled`.)
 Click the **Upload** button (the right-arrow icon).
 
 > **Be patient the first time.** The first build compiles the whole ESP32 system and the
-> display library, which can take **15â€“20 minutes** on Windows. Later builds take about a minute.
+> display library, which can take **15–20 minutes** on Windows. Later builds take about a minute.
 
 > **Important: the board has two chips.** It has the ESP32-S3 that runs the display and a
 > second, plain ESP32, which share one USB-C port. **Which chip you reach depends on which way up
 > the USB-C plug is inserted.** If the upload fails with `This chip is ESP32, not ESP32-S3`,
 > unplug the cable, **flip the plug over**, plug it back in, choose the new port under
-> **Tools â†’ Port**, and upload again.
+> **Tools → Port**, and upload again.
 
 When the output ends with `Hash of data verified`, the upload worked. The screen shows
 **Connecting to Wi-Fi**, then the Radio screen.
@@ -220,7 +220,7 @@ Open `SliceOled/config.h` to change these, then upload again:
 | Knob goes the wrong way | Set `KNOB_REVERSED` to `true` in `config.h`. |
 
 To see what the display is doing, keep it plugged into the computer and open
-**Tools â†’ Serial Monitor** at **115200 baud**. It logs Wi-Fi, connection and TX/RX changes.
+**Tools → Serial Monitor** at **115200 baud**. It logs Wi-Fi, connection and TX/RX changes.
 
 ---
 
@@ -246,7 +246,7 @@ readable.
 | `Flex.cpp` / `Flex.h` | FlexRadio API client: discovery, connection, slice and meter parsing | **No**, works on any ESP32 |
 | `Setup.cpp` / `Setup.h` | The web setup page and saved radio choice | **No** |
 | `SliceOled.ino` | Wi-Fi, the knob and the main loop | A little (knob pins) |
-| `UI.cpp` / `UI.h` | Screen layouts (S-meter arc, power, SWR and mic bars) | **Partly**: standard Arduino_GFX calls, laid out for a 360Ã—360 round screen |
+| `UI.cpp` / `UI.h` | Screen layouts (S-meter arc, power, SWR and mic bars) | **Partly**: standard Arduino_GFX calls, laid out for a 360×360 round screen |
 | `Display_ST77916.*`, `Canvas16.h`, `esp_lcd_st77916.*` | Driver for this board's screen | **Yes**, replace for other screens |
 | `FreeSans*.h` | Fonts | No |
 | `config.h`, `secrets.h` | Your settings | No |
@@ -266,8 +266,8 @@ do that for you. This project was built with it.
 
 1. **The exact board or display model**, from the box, the listing or the label.
 2. **The display controller chip**, for example SSD1306, SH1106, SSD1327, ST7789, GC9A01, ILI9341.
-3. **The size, shape and colours**, for example 128Ã—64 monochrome, 240Ã—240 round colour, 320Ã—170.
-4. **How it's connected**: IÂ²C or SPI, and **which pins**.
+3. **The size, shape and colours**, for example 128×64 monochrome, 240×240 round colour, 320×170.
+4. **How it's connected**: I²C or SPI, and **which pins**.
 5. **The inputs** you have: a knob (rotary encoder), buttons, a touchscreen, or none.
 6. **The maker's example code**, if any. It has the right pin numbers.
 
@@ -329,7 +329,7 @@ Do not put my Wi-Fi password in any file except secrets.h, which git ignores.
 - **Name the exact model.** Similar-sounding boards often have completely different pins.
 - **Start small.** If the screen won't show anything, ask for a "hello world" test sketch for the
   display first, then come back to the full port.
-- **Monochrome OLEDs** (SSD1306/SH1106, 128Ã—64) are small: expect a simplified layout, such as a
+- **Monochrome OLEDs** (SSD1306/SH1106, 128×64) are small: expect a simplified layout, such as a
   horizontal S-meter bar, the S reading and the frequency.
 - **Watch for burn-in.** OLED pixels that stay lit for months fade. Ask for "dim the screen after
   10 minutes of no radio activity" or "move the layout by a pixel every few minutes".
