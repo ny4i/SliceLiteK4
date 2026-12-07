@@ -31,7 +31,7 @@ struct FlexInfo {
   char model[16] = "";        // e.g. AU-520
   char nickname[24] = "";
   char station[24] = "";      // SmartSDR station name of the operator, if known
-  float powerFullScaleW = 100;
+  float powerFullScaleW = 120;   // TX power meter full scale: 600 W for an Aurora, else 120 W
 
   // Slice shown on the screen (the active slice; the TX slice while transmitting)
   bool haveSlice = false;

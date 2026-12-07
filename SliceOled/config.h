@@ -7,8 +7,9 @@
 // Flip knob direction if turning clockwise goes the "wrong" way.
 #define KNOB_REVERSED  false
 
-// Full scale of the TX power arc in watts. 0 = automatic from the radio model
-// (Aurora AU-xxx: 500 W, everything else: 100 W).
+// Full scale of the TX power arc in watts. 0 = automatic from the radio's serial
+// number: a 500 W Aurora (third group 051x / 052x) gets 600 W, every other
+// (100 W) radio gets 120 W, so full power sits just below the top of the scale.
 #define FLEX_POWER_FULL_SCALE_W  0
 
 // Local UDP port the radio sends meter data to. Change only if something else

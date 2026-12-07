@@ -31,7 +31,7 @@ Turn the knob to switch between two screens.
 | Radio is... | The screen shows |
 |---|---|
 | Receiving | A curved S-meter round the edge (S1 to S9+60), the S reading and dBm, the slice letter and mode, the frequency and the SmartSDR station name |
-| Transmitting | Forward power on the curved meter (0–100 W, or 0–500 W for an Aurora), SWR and mic level bars, the TX slice and frequency |
+| Transmitting | Forward power on the curved meter (0–120 W, or 0–600 W for a 500 W Aurora), the SWR and mic level bars, the TX slice and frequency |
 | On, but no SmartSDR connected | **Standby** |
 | Starting up | **Starting** (the radio answers but isn't ready yet) |
 | Switched off or unplugged | **Radio off** |
@@ -189,7 +189,7 @@ Open `SliceOled/config.h` to change these, then upload again:
 |---|---|
 | `BACKLIGHT_PERCENT` | Screen brightness, from 0 to 100. |
 | `KNOB_REVERSED` | Set to `true` if turning the knob clockwise goes the wrong way. |
-| `FLEX_POWER_FULL_SCALE_W` | Full scale of the power meter in watts. `0` picks it from the radio: 500 W for an Aurora, 100 W for everything else. Set it yourself if, for example, you run a 6700 at low power and want more resolution. |
+| `FLEX_POWER_FULL_SCALE_W` | Full scale of the power meter in watts. `0` picks it from the radio's serial number: if the third group is `051x` or `052x` (a 500 W Aurora) the scale is 600 W; every other radio gets 120 W. Either way, full power sits a little below the top of the scale. Set it yourself if, for example, you run a 6700 at low power and want more resolution. |
 | `FLEX_METER_PORT` | The UDP port the radio sends meter data to (default 4993). Change it only if another program on the network already uses it. |
 
 ---

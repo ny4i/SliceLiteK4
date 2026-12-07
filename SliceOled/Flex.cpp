@@ -249,12 +249,37 @@ static void handleMeter(const char* msg) {
   for (int i = 0; i < nt; i++) { MeterDef* m = meterById(touched[i], false); if (m) classify(*m); }
 }
 
+// ---- TX power meter full scale ----
+// The third group of the radio's serial number holds the model: 051x / 052x is a
+// 500 W Aurora (full scale 600 W); everything else is a 100 W radio (120 W).
+static char radioSerial[24] = "";
+
+static bool serialIsAurora(const char* serial, bool& known) {
+  known = false;
+  const char* p = serial;
+  for (int dashes = 0; dashes < 2; p++) {          // skip to the third group
+    if (!*p) return false;
+    if (*p == '-') dashes++;
+  }
+  if (strlen(p) < 3) return false;
+  known = true;
+  return !strncmp(p, "051", 3) || !strncmp(p, "052", 3);
+}
+
+static void updateFullScale() {
+  if (FLEX_POWER_FULL_SCALE_W > 0) { flex.powerFullScaleW = FLEX_POWER_FULL_SCALE_W; return; }
+  bool known;
+  bool aurora = serialIsAurora(radioSerial, known);
+  if (!known) aurora = strncmp(flex.model, "AU-", 3) == 0;   // no serial yet: go by the model name
+  flex.powerFullScaleW = aurora ? 600 : 120;
+}
+
 static void handleInfo(const char* body) {       // model="AU-520",...,name="F4-520",...
   char v[24];
   if (kv(body, "model", v, sizeof(v))) strlcpy(flex.model, v, sizeof(flex.model));
   if (kv(body, "name", v, sizeof(v)) && !flex.nickname[0]) strlcpy(flex.nickname, v, sizeof(flex.nickname));
-  if (FLEX_POWER_FULL_SCALE_W > 0) flex.powerFullScaleW = FLEX_POWER_FULL_SCALE_W;
-  else flex.powerFullScaleW = (strncmp(flex.model, "AU-", 3) == 0) ? 500 : 100;
+  if (kv(body, "serial", v, sizeof(v)) && v[0]) strlcpy(radioSerial, v, sizeof(radioSerial));
+  updateFullScale();
 }
 
 static void handleLine(char* line) {
@@ -348,6 +373,11 @@ static void handleDiscovery(const uint8_t* d, int len) {
   if (!kv(txt, "gui_client_stations", f.stations, sizeof(f.stations))) f.stations[0] = 0;
   f.seenMs = millis();
   if (!f.seenMs) f.seenMs = 1;
+  if (f.serial[0] && !strcmp(f.ip, radioIp) && strcmp(f.serial, radioSerial)) {   // our radio
+    strlcpy(radioSerial, f.serial, sizeof(radioSerial));
+    updateFullScale();
+    Serial.printf("Flex: serial %s, power scale %.0f W\n", radioSerial, flex.powerFullScaleW);
+  }
 }
 
 int flexFoundCount() {
@@ -417,6 +447,8 @@ void flexSetRadio(const char* ip, bool automatic) {
   strlcpy(radioIp, ip, sizeof(radioIp));
   autoPicked = automatic;
   flex.model[0] = flex.nickname[0] = 0;
+  radioSerial[0] = 0;
+  updateFullScale();
   connectFailed = false;
   lastConnectTry = 0;
   beginMs = millis();

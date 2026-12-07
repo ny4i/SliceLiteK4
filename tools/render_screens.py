@@ -267,7 +267,7 @@ if __name__ == "__main__":
     docs = os.path.join(ROOT, "docs")
     os.makedirs(docs, exist_ok=True)
     rx = draw_rx(disp_dbm=-66, peak_dbm=-61, letter="A", mode="USB", mhz=14.225, station="SmartSDR-Win")
-    tx = draw_tx(fwd_w=72, peak_w=86, fs=100, swr=1.32, mic_db=-12, mic_peak=-6, letter="A", mode="USB", mhz=14.225)
+    tx = draw_tx(fwd_w=72, peak_w=86, fs=120, swr=1.32, mic_db=-12, mic_peak=-6, letter="A", mode="USB", mhz=14.225)
     framed(rx).save(os.path.join(docs, "screen-rx.png"))
     framed(tx).save(os.path.join(docs, "screen-tx.png"))
     print("wrote docs/screen-rx.png and docs/screen-tx.png")
