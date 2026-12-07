@@ -465,10 +465,26 @@ static void drawHealth() {
 static void drawSetup(const UiStatus& st) {
   ring(CX, CY, 173, 1, DIM);
   textC("setup", CX, 66, &FreeSans9pt7b, MUTED);
+  if (!st.wifiOk && st.apName[0]) {           // Wi-Fi setup network is on
+    textC("Wi-Fi setup", CX, 102, &FreeSansBold12pt7b, TEXT);
+    textC("On your phone, join Wi-Fi", CX, 132, &FreeSans9pt7b, TEXT);
+    textC(st.apName, CX, 166, &FreeSansBold18pt7b, RX_COL);
+    textC("then open", CX, 196, &FreeSans9pt7b, TEXT);
+    textC("192.168.4.1", CX, 230, &FreeSansBold18pt7b, RX_COL);
+    if (st.wifiSsid[0]) {
+      char b[48]; snprintf(b, sizeof(b), "still trying %s", st.wifiSsid);
+      if (textWidth(b, &FreeSans9pt7b) <= 230) textC(b, CX, 262, &FreeSans9pt7b, MUTED);
+    } else textC("and choose your network", CX, 262, &FreeSans9pt7b, MUTED);
+    textC("version " FW_VERSION, CX, 306, &FreeSans9pt7b, MUTED);
+    dots(SCREEN_SETUP);
+    return;
+  }
   if (!st.wifiOk) {
     textC("No Wi-Fi", CX, 150, &FreeSansBold18pt7b, WARN);
-    textC("check the Wi-Fi name and", CX, 190, &FreeSans9pt7b, MUTED);
-    textC("password in secrets.h", CX, 212, &FreeSans9pt7b, MUTED);
+    if (st.wifiSsid[0]) {
+      textC("trying to join", CX, 190, &FreeSans9pt7b, MUTED);
+      textC(st.wifiSsid, CX, 212, &FreeSans9pt7b, MUTED);
+    }
     dots(SCREEN_SETUP);
     return;
   }

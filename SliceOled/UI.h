@@ -7,6 +7,8 @@ struct UiStatus {
   bool wifiOk;
   String ip;
   const char* radioIp;
+  const char* apName;            // "" unless the Wi-Fi setup network is on
+  const char* wifiSsid;          // network it is trying to join ("" if none set)
 };
 
 bool uiInit();                                   // display + backlight

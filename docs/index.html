@@ -65,6 +65,9 @@
   .copy { position: relative; }
   .copy button { position: absolute; top: 8px; right: 8px; font: inherit; font-size: 13px; padding: 4px 10px;
     border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+  esp-web-install-button button { font: inherit; font-weight: 600; font-size: 17px; padding: 12px 22px; border: 0;
+    border-radius: 8px; background: var(--accent); color: var(--bg); cursor: pointer; }
+  .install { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 14px 0 18px; }
   footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 14.5px; color: var(--muted); }
 </style>
 </head>
@@ -85,7 +88,8 @@
       <span class="tag">MIT</span>
     </div>
     <div class="btns">
-      <a class="btn primary" href="#build">Build one</a>
+      <a class="btn primary" href="#install">Install in your browser</a>
+      <a class="btn secondary" href="#build">Build from source</a>
       <a class="btn secondary" href="https://github.com/va3mw/SliceOled">View on GitHub</a>
     </div>
   </div>
@@ -122,8 +126,39 @@
   <tr><td>Meter stream</td><td>UDP 4993</td><td>Signal level, power, SWR, mic and compression 10–40 times a second; supply voltage, PA temperature and fan when they change</td></tr>
 </table>
 
-<h2 id="build">Build one: step by step</h2>
-<p class="muted">Allow about an hour the first time, most of it waiting for installs and the first compile. You don't need any programming experience.</p>
+<h2 id="install">Install in your browser</h2>
+<p class="muted">About five minutes, nothing to install. Use <strong>Chrome</strong> or <strong>Edge</strong> on a Windows, Mac or
+  Linux computer; other browsers can't talk to USB devices.</p>
+
+<div class="install">
+  <esp-web-install-button manifest="firmware/manifest.json">
+    <button slot="activate">Install SliceOled</button>
+    <span slot="unsupported" class="note">This browser can't install firmware. Open this page in Chrome or Edge on a computer.</span>
+    <span slot="not-allowed" class="note">The installer needs a secure (https) page.</span>
+  </esp-web-install-button>
+  <span class="muted" id="fwver"></span>
+</div>
+
+<ol class="steps">
+  <li><strong>Plug in the board</strong>
+    Use a USB-C data cable, then click <em>Install SliceOled</em> above and choose the board's port.</li>
+  <li><strong>Install</strong>
+    For a first install, let it erase the device. To update later, don't erase: your Wi-Fi and radio choice are kept.</li>
+  <li><strong>Join the display's Wi-Fi</strong>
+    The display shows <em>Wi-Fi setup</em> and a network called <code>SliceOled-XXXX</code>. Join it from your phone. It has no password.</li>
+  <li><strong>Choose your network</strong>
+    The setup page opens by itself (or go to <code>http://192.168.4.1</code>). Tap <em>Find networks</em>, pick yours, type the password and tap <em>Save and connect</em>.</li>
+  <li><strong>Pick your radio</strong>
+    Put your phone back on your normal Wi-Fi and open <code>http://sliceoled.local/</code> or the address on the display. With one FlexRadio on the network it's found by itself.</li>
+</ol>
+<div class="note"><strong>The board has two chips that share one USB-C port.</strong> If the installer can't identify the chip, or says it's an
+  ESP32 rather than an ESP32-S3, flip the USB-C plug over and try again.</div>
+<p class="muted">Prefer the command line? Download the <code>.bin</code> from the
+  <a href="https://github.com/va3mw/SliceOled/releases/latest">latest release</a> and write it at address 0:
+  <code>esptool.py --chip esp32s3 write_flash 0x0 SliceOled-x.y.z.bin</code></p>
+
+<h2 id="build">Or build it yourself</h2>
+<p class="muted">With the Arduino IDE, if you want to change the code. Allow about an hour the first time, most of it waiting for installs and the first compile.</p>
 
 <h3>You'll need</h3>
 <ul>
@@ -141,8 +176,8 @@
     Go to <em>Tools → Manage Libraries</em> and install <code>GFX Library for Arduino</code> by moononournation.</li>
   <li><strong>Download SliceOled</strong>
     On <a href="https://github.com/va3mw/SliceOled">GitHub</a>, click <em>Code → Download ZIP</em> and unzip it.</li>
-  <li><strong>Enter your Wi-Fi details</strong>
-    In the <code>SliceOled</code> folder, copy <code>secrets.example.h</code> to <code>secrets.h</code> and type in your Wi-Fi name and password. Leave <code>FLEX_IP</code> empty.</li>
+  <li><strong>Wi-Fi details (optional)</strong>
+    To build them in, copy <code>secrets.example.h</code> to <code>secrets.h</code> in the <code>SliceOled</code> folder and type in your Wi-Fi name and password. Skip this to set the Wi-Fi from your phone after uploading, as in the browser install.</li>
   <li><strong>Choose the board settings</strong>
     Open <code>SliceOled.ino</code>, plug in the board, and set the <em>Tools</em> menu as in the table below.</li>
   <li><strong>Upload</strong>
@@ -172,7 +207,8 @@
 <table>
   <tr><th>Problem</th><th>Fix</th></tr>
   <tr><td>No port appears</td><td>Try another USB-C cable. It has to carry data.</td></tr>
-  <tr><td>Stuck on "Connecting to Wi-Fi"</td><td>Check <code>secrets.h</code>, and make sure the network is 2.4 GHz.</td></tr>
+  <tr><td>Stuck on "Connecting to Wi-Fi"</td><td>Check the Wi-Fi name and password, and that the network is 2.4 GHz. After 45 seconds the display starts its own <code>SliceOled-XXXX</code> setup network so you can fix them.</td></tr>
+  <tr><td>Joined SliceOled-XXXX but no page opened</td><td>Go to <code>http://192.168.4.1</code> in a browser. Some phones need mobile data off while you do this.</td></tr>
   <tr><td>"Radio off" but the radio is on</td><td>Check the IP on the setup page, and that the display can reach the radio.</td></tr>
   <tr><td>"Standby" while SmartSDR is running</td><td>SmartSDR is on a different radio than the one the display watches. Check the setup page.</td></tr>
   <tr><td>Meters frozen, frequency updates</td><td>A firewall is blocking UDP 4993 between the radio and the display.</td></tr>
@@ -247,6 +283,12 @@ Do not put my Wi-Fi password in any file except secrets.h, which git ignores.</c
   <p>MIT License · <a href="https://github.com/va3mw/SliceOled">github.com/va3mw/SliceOled</a></p>
 </footer>
 </main>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<script>
+fetch('firmware/manifest.json').then(r => r.json()).then(m => {
+  document.getElementById('fwver').textContent = 'Version ' + m.version;
+}).catch(() => {});
+</script>
 <script>
   function copyPrompt(btn) {
     navigator.clipboard.writeText(document.getElementById('prompt').textContent).then(() => {

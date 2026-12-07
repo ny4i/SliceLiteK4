@@ -4,12 +4,64 @@
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <DNSServer.h>
 
 static WebServer server(80);
 static Preferences prefs;
 static bool serverStarted = false;
 static String defaultRadio;
 static String source = "none";     // where the current radio came from: saved / default / auto / none
+
+// ---- Wi-Fi details: saved on the display (web page), else built in (secrets.h) ----
+static String wifiSsid, wifiPass, wifiSource;   // wifiSource: saved / firmware / ""
+static DNSServer dns;
+static bool apOn = false;
+static char apName[24] = "";
+static uint32_t pendingConnectMs = 0, pendingRestartMs = 0;
+
+static bool unset(const char* s) { return !s || !*s || !strcmp(s, "your-network-name"); }
+
+void setupLoadWifi(const char* fwSsid, const char* fwPass) {
+  prefs.begin("sliceoled", true);
+  wifiSsid = prefs.getString("wssid", "");
+  wifiPass = prefs.getString("wpass", "");
+  prefs.end();
+  if (wifiSsid.length()) wifiSource = "saved";
+  else if (!unset(fwSsid)) { wifiSsid = fwSsid; wifiPass = fwPass ? fwPass : ""; wifiSource = "firmware"; }
+  else { wifiSsid = ""; wifiPass = ""; wifiSource = ""; }
+}
+
+bool setupHaveWifi() { return wifiSsid.length() > 0; }
+const char* setupWifiSsid() { return wifiSsid.c_str(); }
+const char* setupWifiPass() { return wifiPass.c_str(); }
+bool setupApActive() { return apOn; }
+const char* setupApName() { return apName; }
+
+// The display's own open Wi-Fi network for first-time setup. Phones that join it
+// are sent to the setup page (captive portal). Keeps trying the home network
+// at the same time if one is set.
+void setupStartAp() {
+  if (apOn) return;
+  uint64_t mac = ESP.getEfuseMac();
+  snprintf(apName, sizeof(apName), "SliceOled-%02X%02X", (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
+  WiFi.mode(setupHaveWifi() ? WIFI_AP_STA : WIFI_AP);
+  WiFi.softAP(apName);
+  delay(100);
+  dns.setErrorReplyCode(DNSReplyCode::NoError);
+  dns.start(53, "*", WiFi.softAPIP());
+  apOn = true;
+  Serial.printf("Wi-Fi setup network '%s' started, page at http://%s/\n", apName, WiFi.softAPIP().toString().c_str());
+  setupBegin();
+}
+
+void setupStopAp() {
+  if (!apOn) return;
+  dns.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  apOn = false;
+  Serial.println("Wi-Fi setup network stopped");
+}
 
 // ---- saved setting ----
 static void applySaved() {
@@ -66,6 +118,10 @@ static void sendStatus() {
   jsonKV(j, "model", flex.model);
   jsonKV(j, "nickname", flex.nickname);
   jsonKV(j, "display", WiFi.localIP().toString().c_str());
+  jsonKV(j, "wifiSsid", wifiSsid.c_str());
+  jsonKV(j, "wifiSource", wifiSource.c_str());
+  jsonKV(j, "wifiState", WiFi.status() == WL_CONNECTED ? "connected" : (setupHaveWifi() ? "connecting" : "not set"));
+  jsonKV(j, "apName", apOn ? apName : "");
   char num[24];
   snprintf(num, sizeof(num), "%.1f", flex.sDbm);
   j += "\"sDbm\":\""; j += num; j += "\",";
@@ -128,6 +184,59 @@ static void forgetRadio() {
   server.send(200, "text/plain", "ok");
 }
 
+static void setWifi() {
+  String ssid = server.arg("ssid"), pass = server.arg("pass");
+  ssid.trim();
+  if (ssid.length() < 1 || ssid.length() > 32) {
+    server.send(400, "text/plain", "Please enter the Wi-Fi network name.");
+    return;
+  }
+  if (pass.length() && (pass.length() < 8 || pass.length() > 63)) {
+    server.send(400, "text/plain", "Wi-Fi passwords are 8 to 63 characters (or empty for an open network).");
+    return;
+  }
+  prefs.begin("sliceoled", false);
+  prefs.putString("wssid", ssid);
+  prefs.putString("wpass", pass);
+  prefs.end();
+  wifiSsid = ssid; wifiPass = pass; wifiSource = "saved";
+  server.send(200, "text/plain", "ok");
+  pendingConnectMs = millis() + 500;              // let the reply go out first
+}
+
+static void forgetWifi() {
+  prefs.begin("sliceoled", false);
+  prefs.remove("wssid");
+  prefs.remove("wpass");
+  prefs.end();
+  server.send(200, "text/plain", "ok");
+  pendingRestartMs = millis() + 500;              // start again with the built-in details (or setup mode)
+}
+
+static void scanWifi() {
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_FAILED) { WiFi.scanNetworks(true); n = WIFI_SCAN_RUNNING; }
+  if (n == WIFI_SCAN_RUNNING) { server.send(200, "application/json", "{\"scanning\":true}"); return; }
+  String j = "{\"scanning\":false,\"networks\":[";
+  int shown = 0;
+  for (int i = 0; i < n && shown < 25; i++) {
+    String name = WiFi.SSID(i);
+    if (!name.length()) continue;
+    bool dup = false;
+    for (int k = 0; k < i; k++) if (WiFi.SSID(k) == name && WiFi.RSSI(k) >= WiFi.RSSI(i)) { dup = true; break; }
+    if (dup) continue;
+    if (shown++) j += ',';
+    j += "{\"ssid\":"; jsonStr(j, name.c_str());
+    j += ",\"rssi\":"; j += String(WiFi.RSSI(i));
+    j += ",\"open\":"; j += WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "true" : "false";
+    j += '}';
+  }
+  j += "]}";
+  WiFi.scanDelete();
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", j);
+}
+
 static const char PAGE[] PROGMEM = R"HTML(<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -145,10 +254,28 @@ button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--ac
 button.ghost{background:transparent;color:var(--accent)}button:disabled{opacity:.5;cursor:default}
 input{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);flex:1;min-width:180px}
 .tag{display:inline-block;font-size:.8rem;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);margin-left:6px}
-.cur{border-color:var(--accent)}#msg{min-height:1.4em;color:var(--warn);margin-top:6px}
+.cur{border-color:var(--accent)}#msg,.msg{min-height:1.4em;color:var(--warn);margin-top:6px}
 </style></head><body><main>
 <h1>SliceOled setup</h1>
 <div class="muted">Choose which FlexRadio the display shows.</div>
+
+<div class="card" id="apNote" hidden><b>Wi-Fi setup.</b> Choose your Wi-Fi network below. The display will
+join it and this setup network will close after a minute. Then reconnect this phone or computer to your
+normal Wi-Fi and open <b>http://sliceoled.local/</b> or the address shown on the display.</div>
+
+<h2>Wi-Fi</h2>
+<div class="card"><div class="row">
+<div><div class="big" id="wifiName">-</div><div class="muted" id="wifiState"></div></div>
+<button class="ghost" id="wforget" title="Remove the Wi-Fi details saved on the display">Forget Wi-Fi</button>
+</div>
+<form id="wf" style="margin-top:12px">
+<div class="row"><input id="ssid" list="nets" placeholder="Wi-Fi network name" autocomplete="off">
+<button type="button" class="ghost" id="scan">Find networks</button></div>
+<datalist id="nets"></datalist>
+<div class="row" style="margin-top:8px"><input id="pass" type="password" placeholder="Wi-Fi password" autocomplete="off">
+<button>Save and connect</button></div>
+<div class="muted" style="margin-top:6px">2.4 GHz networks only. Saved on the display.</div>
+</form><div id="wmsg" class="msg"></div></div>
 
 <h2>Current radio</h2>
 <div class="card cur"><div class="row">
@@ -181,6 +308,12 @@ async function load(){
   const src={saved:'saved on this display',default:'built-in default',auto:'picked automatically (only radio found)',none:''}[s.source]||'';
   $('curState').textContent=s.state+(src?'  ·  '+src:'');
   $('forget').disabled=s.source!=='saved';
+  $('apNote').hidden=!s.apName;
+  $('wifiName').textContent=s.wifiSsid||'No Wi-Fi network set';
+  $('wifiState').textContent={connected:'connected',connecting:'connecting...','not set':'choose a network below'}[s.wifiState]
+    +({saved:'  ·  saved on this display',firmware:'  ·  built into the firmware'}[s.wifiSource]||'');
+  $('wforget').disabled=s.wifiSource!=='saved';
+  if(s.apName&&!scanned){scanned=true;scan()}
   const box=$('found'); box.textContent='';
   if(!s.found.length){box.append(el('div','card muted','No radios heard yet.'));return}
   for(const r of s.found){
@@ -195,25 +328,76 @@ async function load(){
     row.append(left,b); c.append(row); box.append(c);
   }
 }
+let scanned=false;
+async function scan(){
+  $('scan').disabled=true;$('scan').textContent='Searching...';
+  for(let i=0;i<15;i++){
+    let r; try{r=await (await fetch('/api/scan')).json()}catch(e){break}
+    if(!r.scanning){
+      const dl=$('nets');dl.textContent='';
+      for(const n of r.networks){const o=document.createElement('option');o.value=n.ssid;o.label=n.rssi+' dBm'+(n.open?', open':'');dl.append(o)}
+      $('wmsg').textContent=r.networks.length?'':'No networks found.';break}
+    await new Promise(z=>setTimeout(z,1000));
+  }
+  $('scan').disabled=false;$('scan').textContent='Find networks';
+}
+$('scan').onclick=scan;
+$('wf').onsubmit=async e=>{
+  e.preventDefault();
+  const body='ssid='+encodeURIComponent($('ssid').value)+'&pass='+encodeURIComponent($('pass').value);
+  const r=await fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+  $('wmsg').textContent=r.ok?'Saved. The display is joining '+$('ssid').value+'. Its new address will show on the display.':await r.text();
+  $('wmsg').style.color=r.ok?'var(--accent)':'';
+};
+$('wforget').onclick=async()=>{
+  if(!confirm('Remove the saved Wi-Fi details? The display will restart.'))return;
+  await fetch('/api/wifi/forget',{method:'POST'});
+  $('wmsg').textContent='Removed. The display is restarting.';
+};
 $('f').onsubmit=e=>{e.preventDefault();use($('ip').value)};
 $('forget').onclick=()=>post('/api/forget','');
 load(); setInterval(load,2000);
 </script></body></html>)HTML";
 
 void setupBegin() {
-  MDNS.end();
-  if (MDNS.begin(SETUP_HOSTNAME)) MDNS.addService("http", "tcp", 80);
+  if (WiFi.status() == WL_CONNECTED) {
+    MDNS.end();
+    if (MDNS.begin(SETUP_HOSTNAME)) MDNS.addService("http", "tcp", 80);
+  }
   if (serverStarted) return;
   server.on("/", HTTP_GET, [] { server.send_P(200, "text/html", PAGE); });
   server.on("/api/status", HTTP_GET, sendStatus);
   server.on("/api/radio", HTTP_POST, setRadio);
   server.on("/api/forget", HTTP_POST, forgetRadio);
-  server.onNotFound([] { server.send(404, "text/plain", "Not found"); });
+  server.on("/api/wifi", HTTP_POST, setWifi);
+  server.on("/api/wifi/forget", HTTP_POST, forgetWifi);
+  server.on("/api/scan", HTTP_GET, scanWifi);
+  server.onNotFound([] {
+    // In Wi-Fi setup mode, send every other address (phones' "captive portal"
+    // checks included) to the setup page.
+    if (apOn && server.hostHeader() != WiFi.softAPIP().toString()) {
+      server.sendHeader("Location", String("http://") + WiFi.softAPIP().toString() + "/");
+      server.send(302, "text/plain", "");
+      return;
+    }
+    server.send(404, "text/plain", "Not found");
+  });
   server.begin();
   serverStarted = true;
-  Serial.printf("Setup page: http://%s.local/  or  http://%s/\n", SETUP_HOSTNAME, WiFi.localIP().toString().c_str());
+  if (WiFi.status() == WL_CONNECTED)
+    Serial.printf("Setup page: http://%s.local/  or  http://%s/\n", SETUP_HOSTNAME, WiFi.localIP().toString().c_str());
 }
 
 void setupLoop() {
+  if (apOn) dns.processNextRequest();
   if (serverStarted) server.handleClient();
+  uint32_t now = millis();
+  if (pendingConnectMs && (int32_t)(now - pendingConnectMs) >= 0) {
+    pendingConnectMs = 0;
+    Serial.printf("Wi-Fi: joining '%s'\n", wifiSsid.c_str());
+    WiFi.mode(apOn ? WIFI_AP_STA : WIFI_STA);
+    WiFi.disconnect();
+    WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+  }
+  if (pendingRestartMs && (int32_t)(now - pendingRestartMs) >= 0) ESP.restart();
 }

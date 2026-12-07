@@ -16,13 +16,22 @@
 // subscribes to status and meters, so it never takes a SmartSDR slot and
 // never changes anything on the radio.
 //
-// Settings: config.h    Wi-Fi and optional radio IP: secrets.h
+// Settings: config.h    Wi-Fi and optional radio IP: secrets.h (optional)
 // Radio choice: web page at http://sliceoled.local/ (or the display's IP):
 // pick a discovered radio or type an IP; saved in flash.
+// Wi-Fi: from the web page (saved in flash) or secrets.h. With neither, or if
+// it can't connect in the first 45 s, the display starts its own open network
+// "SliceOled-XXXX"; join it from a phone to choose the Wi-Fi network.
 
 #include <WiFi.h>
 #include "config.h"
+#if __has_include("secrets.h")
 #include "secrets.h"
+#else                             // no secrets.h: Wi-Fi is set from the display's setup network
+const char* WIFI_SSID = "";
+const char* WIFI_PASS = "";
+const char* FLEX_IP = "";
+#endif
 #include "Flex.h"
 #include "Setup.h"
 #include "UI.h"
@@ -40,6 +49,8 @@ static bool dirty = true;
 static uint32_t lastDraw = 0, lastTick = 0, lastWifiTry = 0;
 static bool wasConnected = false;
 static bool everConnected = false;   // splash until the first Wi-Fi connection
+static uint32_t wifiStartMs = 0, apStopAt = 0;
+static const uint32_t AP_FALLBACK_MS = 45000;   // never connected this long: start the setup network
 
 void IRAM_ATTR onEncoder() {
   uint32_t now = micros();
@@ -52,8 +63,9 @@ static void startWifi() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);          // power-save drops broadcast packets (radio discovery)
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  lastWifiTry = millis();
+  lastWifiTry = wifiStartMs = millis();
+  if (setupHaveWifi()) WiFi.begin(setupWifiSsid(), setupWifiPass());
+  else setupStartAp();           // nothing set yet: go straight to the setup network
 }
 
 void setup() {
@@ -66,7 +78,8 @@ void setup() {
     Serial.println("Display init failed (PSRAM enabled? Tools > PSRAM > OPI PSRAM)");
     while (true) delay(1000);
   }
-  uiSplash("Connecting to Wi-Fi", WIFI_SSID);
+  setupLoadWifi(WIFI_SSID, WIFI_PASS);   // saved on the display, else secrets.h
+  uiSplash("Connecting to Wi-Fi", setupWifiSsid());
   setupLoadRadio(FLEX_IP);       // saved choice from the web page, else FLEX_IP
 
   pinMode(PIN_ENC_A, INPUT_PULLUP);
@@ -93,12 +106,29 @@ void loop() {
     lastWifiTry = now;            // let auto-reconnect work before nudging
     dirty = true;
   }
-  if (!connected && now - lastWifiTry > 30000) {   // nudge if auto-reconnect stalls
+  if (!connected && setupHaveWifi() && now - lastWifiTry > 30000) {   // nudge if auto-reconnect stalls
     WiFi.disconnect();
-    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    WiFi.begin(setupWifiSsid(), setupWifiPass());
     lastWifiTry = now;
   }
   wasConnected = connected;
+
+  // ---- Wi-Fi setup network ----
+  // Start it if the display has never got onto Wi-Fi since power-up (wrong
+  // password, new house...). A dropout after it has worked doesn't start it.
+  if (!connected && !everConnected && !setupApActive() && now - wifiStartMs > AP_FALLBACK_MS) {
+    Serial.println("Wi-Fi: can't connect, starting the setup network");
+    setupStartAp();
+  }
+  static bool apWasOn = false;
+  if (setupApActive() && !apWasOn) { screen = SCREEN_SETUP; dirty = true; lastDraw = 0; }
+  apWasOn = setupApActive();
+  // Once on the home network, keep the setup network a minute so the phone can
+  // read the new address, then close it.
+  if (setupApActive() && connected) {
+    if (!apStopAt) apStopAt = now + 60000;
+    else if ((int32_t)(now - apStopAt) >= 0) { setupStopAp(); apStopAt = 0; dirty = true; }
+  } else apStopAt = 0;
 
   setupLoop();
 
@@ -151,10 +181,11 @@ void loop() {
   uint32_t minGap = live ? 66 : 150;
   if (live) dirty = true;         // keep the meter falling smoothly between packets
   if (dirty && (now - lastDraw >= minGap || lastDraw == 0)) {
-    if (!everConnected) {
-      uiSplash("Connecting to Wi-Fi", WIFI_SSID);
+    if (!everConnected && !setupApActive()) {
+      uiSplash("Connecting to Wi-Fi", setupWifiSsid());
     } else {
-      UiStatus st{connected, connected ? WiFi.localIP().toString() : String(), flexRadioIp()};
+      UiStatus st{connected, connected ? WiFi.localIP().toString() : String(), flexRadioIp(),
+                  setupApActive() ? setupApName() : "", setupWifiSsid()};
       uiDraw(screen, st);
     }
     dirty = false;

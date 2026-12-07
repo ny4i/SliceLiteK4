@@ -268,6 +268,21 @@ def draw_setup(ip, nickname, model, radio_ip):
     return s.img
 
 
+def draw_wifi_setup(ap_name):
+    s = Screen()
+    s.circle(CX, CY, 173, DIM)
+    s.text_c("setup", CX, 66, F9, MUTED)
+    s.text_c("Wi-Fi setup", CX, 102, B12, TEXT)
+    s.text_c("On your phone, join Wi-Fi", CX, 132, F9, TEXT)
+    s.text_c(ap_name, CX, 166, B18, RX_COL)
+    s.text_c("then open", CX, 196, F9, TEXT)
+    s.text_c("192.168.4.1", CX, 230, B18, RX_COL)
+    s.text_c("and choose your network", CX, 262, F9, MUTED)
+    s.text_c("version " + fw_version(), CX, 306, F9, MUTED)
+    dots(s, 3)
+    return s.img
+
+
 ROW_HALF = 112
 
 
@@ -377,4 +392,5 @@ if __name__ == "__main__":
     health = draw_health(name="Shack  FLEX-6600", supply=13.95, tx_low=13.41, pa_amps=None,
                          pa_temp=34, fet_temp=None, fan=1050, pa_status=None, state="RX")
     framed(health).save(os.path.join(docs, "screen-health.png"))
-    print("wrote docs/screen-rx/tx/meters/health/setup.png")
+    framed(draw_wifi_setup("SliceOled-3F2A")).save(os.path.join(docs, "screen-wifi.png"))
+    print("wrote docs/screen-rx/tx/meters/health/setup/wifi.png")

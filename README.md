@@ -79,7 +79,9 @@ exactly as before.
 ## Contents
 
 - [What you need](#what-you-need)
-- [Step-by-step setup](#step-by-step-setup)
+- [Quick install from your browser](#quick-install-from-your-browser)
+- [Setting up Wi-Fi](#setting-up-wi-fi)
+- [Build it yourself (Arduino IDE)](#build-it-yourself-arduino-ide)
 - [Choosing the radio](#choosing-the-radio)
 - [Settings](#settings)
 - [Troubleshooting](#troubleshooting)
@@ -99,12 +101,68 @@ exactly as before.
 - **2.4 GHz Wi-Fi**. The ESP32 has no 5 GHz radio.
 - A Windows, Mac or Linux computer, just for the first upload.
 
-You don't need any programming experience. Allow about an hour the first time, most of which is
-waiting for software to install and compile.
+There are two ways to get SliceOled onto the board:
+
+- **[Quick install from your browser](#quick-install-from-your-browser)**: about five minutes,
+  nothing to install. You set the Wi-Fi from your phone afterwards.
+- **[Build it yourself](#build-it-yourself-arduino-ide)** with the Arduino IDE, if you want to
+  change the code. Allow about an hour the first time, most of it waiting for software to install
+  and compile.
+
+You don't need any programming experience for either.
 
 ---
 
-## Step-by-step setup
+## Quick install from your browser
+
+1. On a Windows, Mac or Linux computer, open **Chrome** or **Edge** (other browsers can't talk to
+   USB devices) and go to **https://va3mw.github.io/SliceOled/#install**.
+2. Plug the board into the computer with a USB-C data cable.
+3. Click **Install SliceOled**, choose the board's port from the list, then click **Install**.
+   If you're asked whether to erase the device, choose yes for a first install.
+4. Wait about a minute until it says the installation is complete.
+
+> **The board has two chips** that share one USB-C port, and which one you reach depends on
+> which way up the plug is inserted. If the installer says it can't identify the chip, or that
+> it's an ESP32 rather than an ESP32-S3, **flip the USB-C plug over** and try again.
+
+The display starts up in Wi-Fi setup mode. Carry on with [Setting up Wi-Fi](#setting-up-wi-fi).
+
+Prefer the command line? Download `SliceOled-x.y.z.bin` from the
+[latest release](https://github.com/va3mw/SliceOled/releases/latest) and write it at address 0:
+`esptool.py --chip esp32s3 write_flash 0x0 SliceOled-x.y.z.bin`
+
+**To update later**, run the installer again and **don't** erase the device: your Wi-Fi and radio
+choice are kept.
+
+---
+
+## Setting up Wi-Fi
+
+If the display has no Wi-Fi details, or can't join its network within 45 seconds of starting, it
+makes its own Wi-Fi network for setup and shows **Wi-Fi setup** on the screen.
+
+<p align="center">
+  <img src="docs/screen-wifi.png" width="320" alt="SliceOled Wi-Fi setup screen: join SliceOled-3F2A, then open 192.168.4.1">
+</p>
+
+1. On your phone (or a laptop), join the Wi-Fi network shown on the display. It's called
+   **SliceOled-** followed by four letters and numbers, and has no password.
+2. The setup page usually opens by itself. If it doesn't, open a browser and go to
+   **http://192.168.4.1**.
+3. Under **Wi-Fi**, tap **Find networks**, choose your network (2.4 GHz only), type its password and
+   tap **Save and connect**.
+4. The display joins your network and shows its new address. About a minute later its setup
+   network closes. Put your phone back on your normal Wi-Fi.
+5. Open **http://sliceoled.local/** (or the address on the display) to choose the radio. See
+   [Choosing the radio](#choosing-the-radio).
+
+To change networks later, use the same **Wi-Fi** section on the setup page. **Forget Wi-Fi**
+removes the saved details and restarts the display.
+
+---
+
+## Build it yourself (Arduino IDE)
 
 ### Step 1: Install the Arduino IDE
 
@@ -129,7 +187,10 @@ That's the only library you need.
 On this GitHub page, click the green **Code** button, then **Download ZIP**, and unzip it
 anywhere. (Or, with git: `git clone https://github.com/va3mw/SliceOled`.)
 
-### Step 5: Enter your Wi-Fi details
+### Step 5: Enter your Wi-Fi details (optional)
+
+You can skip this step and set the Wi-Fi from your phone after uploading (see
+[Setting up Wi-Fi](#setting-up-wi-fi)). To build the details in instead:
 
 1. Open the `SliceOled` folder inside the download.
 2. Make a copy of `secrets.example.h` and name the copy **`secrets.h`**.
@@ -173,7 +234,8 @@ Click the **Upload** button (the right-arrow icon).
 > **Tools → Port**, and upload again.
 
 When the output ends with `Hash of data verified`, the upload worked. The screen shows
-**Connecting to Wi-Fi**, then the Radio screen.
+**Connecting to Wi-Fi**, then the Radio screen. If you skipped Step 5, it shows **Wi-Fi setup**
+instead: see [Setting up Wi-Fi](#setting-up-wi-fi).
 
 ### Step 8: Done
 
@@ -232,9 +294,10 @@ Open `SliceOled/config.h` to change these, then upload again:
 | `This chip is ESP32, not ESP32-S3` | Flip the USB-C plug over and choose the new port (see Step 7). |
 | No COM port appears | Try a different USB-C cable (it must carry data, not just charge). |
 | Upload keeps failing | Hold **BOOT**, tap **RST**, release BOOT, then upload again. |
-| `secrets.h: No such file or directory` | You haven't done Step 5: copy `secrets.example.h` to `secrets.h`. |
 | Screen stays black | Check that **PSRAM** is **OPI PSRAM** and **USB CDC On Boot** is **Enabled**, then upload again. |
-| Stuck on "Connecting to Wi-Fi" | Check the name and password in `secrets.h` (they're case-sensitive), and make sure the network is 2.4 GHz. |
+| Stuck on "Connecting to Wi-Fi" | Check the Wi-Fi name and password (they're case-sensitive), and make sure the network is 2.4 GHz. After 45 seconds the display starts its own setup network so you can fix them: see [Setting up Wi-Fi](#setting-up-wi-fi). |
+| Screen shows **Wi-Fi setup** | It has no Wi-Fi details, or couldn't join its network. Follow [Setting up Wi-Fi](#setting-up-wi-fi). |
+| Phone joined SliceOled-XXXX but no page opened | Open a browser and go to **http://192.168.4.1**. Some phones need mobile data turned off while you do this. |
 | **Radio off** but the radio is on | The display can't reach that IP. Check the IP on the setup page, and that the display and radio can reach each other (same network, or routed between subnets). |
 | **Standby** while SmartSDR is running | SmartSDR is connected to a different radio than the one the display is watching. Check the setup page. |
 | Radio list on the web page is empty | The radio is on a different subnet or VLAN, or your Wi-Fi blocks broadcasts (some **mesh** systems and "AP / client isolation" settings do). Type the radio's IP instead. |
@@ -272,7 +335,7 @@ readable.
 | `UI.cpp` / `UI.h` | Screen layouts (S-meter arc, power, SWR and mic bars, the Meters and Health screens) | **Partly**: standard Arduino_GFX calls, laid out for a 360×360 round screen |
 | `Display_ST77916.*`, `Canvas16.h`, `esp_lcd_st77916.*` | Driver for this board's screen | **Yes**, replace for other screens |
 | `FreeSans*.h` | Fonts | No |
-| `config.h`, `secrets.h` | Your settings | No |
+| `config.h`, `secrets.h` | Your settings (`secrets.h` is optional) | No |
 | `tools/render_screens.py` | Draws the README screenshots on a PC with the same layout and fonts (`pip install pillow`) | Not part of the firmware |
 
 ---
