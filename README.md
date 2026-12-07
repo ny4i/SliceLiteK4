@@ -8,6 +8,14 @@ It runs on the **Waveshare ESP32-S3-Knob-Touch-LCD-1.8**, a ready-made board tha
 soldering or wiring. Plug it into USB power, put it beside the radio, and it follows whatever
 the radio is doing.
 
+<p align="center">
+  <img src="docs/screen-rx.png" width="360" alt="SliceOled receiving: S-meter at S9+12 on slice A, USB, 14.225 MHz">
+  &nbsp;
+  <img src="docs/screen-tx.png" width="360" alt="SliceOled transmitting: 86 W, SWR 1.32, mic -6 dB on slice A, USB, 14.225 MHz">
+  <br>
+  <em>Receive (left) and transmit (right)</em>
+</p>
+
 > The name says "OLED", but this board actually has a round IPS LCD. The project works the same
 > on either kind of screen. If you have a different display, see
 > [Use a different display](#use-a-different-display-ai-prompt).
@@ -234,6 +242,7 @@ readable.
 | `Display_ST77916.*`, `Canvas16.h`, `esp_lcd_st77916.*` | Driver for this board's screen | **Yes**, replace for other screens |
 | `FreeSans*.h` | Fonts | No |
 | `config.h`, `secrets.h` | Your settings | No |
+| `tools/render_screens.py` | Draws the README screenshots on a PC with the same layout and fonts (`pip install pillow`) | Not part of the firmware |
 
 ---
 
