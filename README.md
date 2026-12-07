@@ -112,6 +112,7 @@ SmartSDR, Maestro, SmartSDR for iOS and other apps keep working exactly as befor
 - [Setting up Wi-Fi](#setting-up-wi-fi)
 - [Build it yourself (Arduino IDE)](#build-it-yourself-arduino-ide)
 - [Choosing the radio](#choosing-the-radio)
+- [Desk stand (3D print)](#desk-stand-3d-print)
 - [Settings](#settings)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
@@ -129,6 +130,7 @@ SmartSDR, Maestro, SmartSDR for iOS and other apps keep working exactly as befor
   board, try another cable.
 - **2.4 GHz Wi-Fi**. The ESP32 has no 5 GHz radio.
 - A Windows, Mac or Linux computer, just for the first upload.
+- Optional: a 3D printer for the [desk stand](#desk-stand-3d-print).
 
 There are two ways to get SliceOled onto the board:
 
@@ -316,6 +318,25 @@ The choice is saved on the display and survives restarts and power cuts.
 
 **Forget saved** clears the saved choice and goes back to the `FLEX_IP` in `secrets.h` (or
 automatic discovery if that's empty).
+
+---
+
+## Desk stand (3D print)
+
+<p align="center">
+  <img src="docs/stand.png" width="560" alt="SliceOled desk stand: a round cradle tilted back 45 degrees, and the underside with four pockets for stick-on feet">
+</p>
+
+**[Download the stand (STL)](hardware/SliceOled-stand.stl)**
+
+- Holds the display tilted back 45°, so you can read it from your chair.
+- Grips only the black base (the bottom 6 mm), so the knob ring turns freely. Hold the
+  display in with double-sided tape on the floor of the cradle.
+- The top of the cradle is open, leaving room for a flat right-angle USB-C plug and the
+  board's switch.
+- Four pockets underneath take 10 mm stick-on rubber feet, so it doesn't slide when you
+  turn the knob.
+- About 71 × 54 × 50 mm.
 
 ---
 
