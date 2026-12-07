@@ -14,3 +14,4 @@ struct UiStatus {
 bool uiInit();                                   // display + backlight
 void uiSplash(const char* line1, const char* line2);
 void uiDraw(int screen, const UiStatus& st);
+void uiTouchTest(bool down, int x, int y, const char* last, int lx, int ly, long knobEdges, uint8_t chipId);

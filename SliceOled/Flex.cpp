@@ -1,8 +1,9 @@
-// FlexRadio SmartSDR API client (read-only, non-GUI).
+// FlexRadio SmartSDR API client (non-GUI).
 //
 // - Pings the radio to tell "powered off" from "on but idle".
-// - Connects to TCP 4992 as a non-GUI client (does not use a SmartSDR slot,
-//   never sends anything that changes the radio).
+// - Connects to TCP 4992 as a non-GUI client (does not use a SmartSDR slot).
+//   Read-only unless ENABLE_RADIO_CONTROL is on; then only "slice tune" and
+//   "slice set <n> active=1" can be sent (see sendControl()).
 // - Follows slice, client, interlock (TX) and meter status messages.
 // - Receives meter values as VITA-49 UDP packets on FLEX_METER_PORT.
 // - Listens for radio discovery broadcasts (UDP 4992) to build a pick list.
@@ -69,7 +70,7 @@ static bool pingRecentlyOk() {
 
 // ---- radio model ----
 struct Slice {
-  bool inUse = false, active = false, tx = false;
+  bool inUse = false, active = false, tx = false, locked = false;
   char letter = 'A';
   char mode[8] = "";
   double freq = 0;
@@ -143,6 +144,74 @@ static void send(const char* cmd) {
   seq++;
 }
 
+// ---- commands that change the radio ----
+// Every command that changes something goes through sendControl(), which only
+// lets through the few commands SliceOled is allowed to send, and nothing at
+// all unless ENABLE_RADIO_CONTROL is on. Their replies are matched up so a
+// refusal can be logged and shown.
+struct Pending { uint16_t seq; uint32_t ms; char cmd[40]; };
+static Pending pending[8];
+static char ctlErr[32] = "";
+static uint32_t ctlErrMs = 0;
+
+#if ENABLE_RADIO_CONTROL
+static bool allowedControl(const char* cmd) {
+  int n;
+  char tail[16];
+  if (sscanf(cmd, "slice tune %d %15s", &n, tail) == 2) return true;
+  if (sscanf(cmd, "slice set %d %15s", &n, tail) == 2 && !strcmp(tail, "active=1")) return true;
+  return false;
+}
+#endif
+
+static bool sendControl(const char* cmd) {
+#if ENABLE_RADIO_CONTROL
+  if (!tcpUp || transmitting || !allowedControl(cmd)) return false;
+  Pending* slot = &pending[0];                    // reuse the oldest entry
+  for (auto& p : pending) if (p.ms < slot->ms) slot = &p;
+  slot->seq = seq; slot->ms = millis(); if (!slot->ms) slot->ms = 1;
+  strlcpy(slot->cmd, cmd, sizeof(slot->cmd));
+  Serial.printf("Flex: > %s\n", cmd);
+  send(cmd);
+  return true;
+#else
+  (void)cmd;
+  return false;
+#endif
+}
+
+static const char* errText(uint32_t e) {
+  switch (e) {
+    case 0x50000068: return "Slice is locked";
+    case 0x5000000C: return "Out of range";
+    case 0x5000000D: return "No such slice";
+    case 0x5000001D: return "Radio is busy";
+    default:         return nullptr;
+  }
+}
+
+static void handleControlReply(uint16_t s, uint32_t err) {
+  for (auto& p : pending) {
+    if (!p.ms || p.seq != s) continue;
+    if (err) {
+      Serial.printf("Flex: '%s' refused, error 0x%08lX\n", p.cmd, (unsigned long)err);
+      const char* t = errText(err);
+      if (t) strlcpy(ctlErr, t, sizeof(ctlErr));
+      else snprintf(ctlErr, sizeof(ctlErr), "Radio error %08lX", (unsigned long)err);
+      ctlErrMs = millis();
+    } else {
+      // The radio doesn't send the client that tuned a slice its new
+      // frequency, so record it here once the radio has accepted it.
+      int n;
+      double mhz;
+      if (sscanf(p.cmd, "slice tune %d %lf", &n, &mhz) == 2 && n >= 0 && n < MAX_SLICES && slices[n].inUse)
+        slices[n].freq = mhz;
+    }
+    p.ms = 0;
+    return;
+  }
+}
+
 // ---- status handlers ----
 static void handleSlice(const char* msg) {         // "slice 0 in_use=1 RF_frequency=14.2 ..."
   int idx = atoi(msg + 6);
@@ -157,6 +226,7 @@ static void handleSlice(const char* msg) {         // "slice 0 in_use=1 RF_frequ
   if (kv(msg, "mode", v, sizeof(v))) strlcpy(s.mode, v, sizeof(s.mode));
   if (kv(msg, "active", v, sizeof(v))) s.active = atoi(v) != 0;
   if (kv(msg, "tx", v, sizeof(v))) s.tx = atoi(v) != 0;
+  if (kv(msg, "lock", v, sizeof(v))) s.locked = atoi(v) != 0;
   if (kv(msg, "client_handle", v, sizeof(v))) s.owner = strtoul(v, nullptr, 16);
   if (kv(msg, "index_letter", v, sizeof(v)) && v[0]) s.letter = v[0];
   else if (s.letter == 'A' && idx > 0) s.letter = 'A' + idx;
@@ -323,6 +393,7 @@ static void handleLine(char* line) {
       char* bar = strchr(line, '|');
       char* body = bar ? strchr(bar + 1, '|') : nullptr;
       if (s == infoSeq && body) handleInfo(body + 1);
+      if (bar) handleControlReply(s, strtoul(bar + 1, nullptr, 16));
       return;
     }
     case 'S': {
@@ -536,12 +607,27 @@ static FlexState computeState() {
   return FLEX_OFF;
 }
 
+// Slice picked with the SLICE button. The radio is also asked to make it
+// active; until the operator picks another slice elsewhere, it stays shown
+// even if the radio keeps a different one active for SmartSDR.
+static int preferIdx = -1, lastActiveIdx = -1, shownIdx = -1;
+
 static void pickSlice() {
+  int active = -1;
+  for (int i = 0; i < MAX_SLICES && active < 0; i++) if (slices[i].inUse && slices[i].active) active = i;
+  if (active != lastActiveIdx) {
+    if (active >= 0 && active != preferIdx) preferIdx = -1;   // operator chose a slice elsewhere
+    lastActiveIdx = active;
+  }
+  if (preferIdx >= 0 && !slices[preferIdx].inUse) preferIdx = -1;
+
   int pick = -1;
   for (int i = 0; i < MAX_SLICES && pick < 0; i++) if (slices[i].inUse && transmitting && slices[i].tx) pick = i;
-  for (int i = 0; i < MAX_SLICES && pick < 0; i++) if (slices[i].inUse && slices[i].active) pick = i;
+  if (pick < 0) pick = preferIdx;
+  if (pick < 0) pick = active;
   for (int i = 0; i < MAX_SLICES && pick < 0; i++) if (slices[i].inUse) pick = i;
   flex.haveSlice = pick >= 0;
+  shownIdx = pick;
   if (pick < 0) { flex.sDbm = NAN; return; }
   const Slice& s = slices[pick];
   flex.sliceLetter = s.letter;
@@ -554,6 +640,71 @@ static void pickSlice() {
   for (int i = 0; i < MAX_CLIENTS && ci < 0; i++) if (s.owner && clients[i] == s.owner && clientStation[i][0]) ci = i;
   for (int i = 0; i < MAX_CLIENTS && ci < 0; i++) if (clients[i] && clientGui[i] && clientStation[i][0]) ci = i;
   if (ci >= 0) strlcpy(flex.station, clientStation[ci], sizeof(flex.station));
+}
+
+// ---- tuning ----
+// The knob sets a target; only the newest one is sent, at most every 50 ms,
+// so a fast spin never builds up a queue of stale frequencies.
+static double tuneTarget = 0, tuneSent = 0;
+static int tuneIdx = -1;
+static uint32_t tuneSentMs = 0;
+static const uint32_t TUNE_GAP_MS = 50;
+
+bool flexSliceLocked() { return shownIdx >= 0 && slices[shownIdx].locked; }
+
+bool flexCanTune() {
+  return ENABLE_RADIO_CONTROL && tcpUp && flex.state == FLEX_RX && !transmitting &&
+         shownIdx >= 0 && !slices[shownIdx].locked;
+}
+
+void flexTuneTo(double mhz) {
+  if (!flexCanTune() || mhz <= 0) return;
+  tuneTarget = mhz;
+  tuneIdx = shownIdx;
+}
+
+bool flexTuneBusy() {
+  if (tuneIdx < 0) return false;
+  if (fabs(tuneTarget - tuneSent) > 5e-7) return true;            // not sent yet
+  return millis() - tuneSentMs < 300;                             // give the radio time to accept it
+}
+
+static void pumpTune() {
+  if (tuneIdx < 0) return;
+  if (tuneIdx != shownIdx || !flexCanTune()) { tuneIdx = -1; return; }   // slice changed / TX / lock
+  if (fabs(tuneTarget - tuneSent) <= 5e-7) return;
+  if (millis() - tuneSentMs < TUNE_GAP_MS) return;
+  char cmd[40];
+  snprintf(cmd, sizeof(cmd), "slice tune %d %.6f", tuneIdx, tuneTarget);
+  if (sendControl(cmd)) { tuneSent = tuneTarget; tuneSentMs = millis(); }
+}
+
+int flexOpenSlices() {
+  int n = 0;
+  for (auto& s : slices) if (s.inUse) n++;
+  return n;
+}
+
+bool flexNextSlice() {
+  // A locked slice can't be tuned, but you can still move off it.
+  if (!ENABLE_RADIO_CONTROL || !tcpUp || flex.state != FLEX_RX || transmitting || shownIdx < 0) return false;
+  for (int k = 1; k < MAX_SLICES; k++) {
+    int i = (shownIdx + k) % MAX_SLICES;
+    if (!slices[i].inUse) continue;
+    char cmd[32];
+    snprintf(cmd, sizeof(cmd), "slice set %d active=1", i);
+    if (!sendControl(cmd)) return false;
+    preferIdx = i;
+    tuneIdx = -1;                                 // a pending target belonged to the old slice
+    pickSlice();
+    return true;
+  }
+  return false;
+}
+
+const char* flexControlError() {
+  if (ctlErr[0] && millis() - ctlErrMs > 3000) ctlErr[0] = 0;
+  return ctlErr;
 }
 
 bool flexLoop() {
@@ -646,6 +797,7 @@ bool flexLoop() {
 
   if (tcpUp) pickSlice();
   FlexState st = computeState();
+  pumpTune();
 
   // Operator on but no meter data for 4 s (the radio sometimes does not start the
   // stream on the first request): ask for it again. Harmless if it was only quiet.

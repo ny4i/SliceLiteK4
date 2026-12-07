@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SliceOled</title>
-<meta name="description" content="A round desk S-meter, power, SWR, mic, compression and radio health display for FlexRadio, on the Waveshare ESP32-S3 Knob. Read-only, uses no SmartSDR slot.">
+<meta name="description" content="A round desk S-meter, power, SWR, mic, compression and radio health display for FlexRadio, on the Waveshare ESP32-S3 Knob. Read-only unless you turn on knob tuning; uses no SmartSDR slot.">
 <meta property="og:title" content="SliceOled: a round desk meter for FlexRadio">
 <meta property="og:description" content="S-meter on receive; power, SWR and mic on transmit; bar meters and radio health. Waveshare ESP32-S3 Knob 1.8, Arduino, MIT.">
 <meta property="og:image" content="https://va3mw.github.io/SliceOled/screen-rx.png">
@@ -104,6 +104,7 @@
   <figure class="shot"><img src="screen-meters.png" alt="Meters screen on transmit: RF power 92 W, mic -5 dB, compression 10 dB"><figcaption>Meters</figcaption></figure>
   <figure class="shot"><img src="screen-health.png" alt="Radio health screen: supply 13.95 V, TX low 13.41 V, PA 34 C, fan 1050 rpm"><figcaption>Radio health</figcaption></figure>
   <figure class="shot"><img src="screen-setup.png" alt="Setup screen: the display's IP address 192.168.1.142 and the chosen radio"><figcaption>Setup</figcaption></figure>
+  <figure class="shot"><img src="screen-vfo.png" alt="VFO mode: cyan ring, slice A USB 14.225.300, VFO badge, buttons 100 Hz, SLICE and EXIT"><figcaption>VFO mode (optional)</figcaption></figure>
 </div>
 
 <div class="cards" style="margin-top:22px">
@@ -111,13 +112,19 @@
   <div class="card"><h3>Transmit</h3><p>Forward power on the arc: 0–120 W, or 0–600 W for a 500 W Aurora, picked from the serial number. SWR and mic level bars below.</p></div>
   <div class="card"><h3>Meters</h3><p>Bar graphs with peak markers: S-meter, RF power, mic level (live on receive, so you can set it before keying) and speech-processor compression.</p></div>
   <div class="card"><h3>Radio health</h3><p>Supply voltage and its lowest point on transmit, PA temperature and fan speed, plus PA current and fault status on radios that report them.</p></div>
+  <div class="card"><h3>VFO mode</h3><p>Optional, like a FlexControl: tap the Radio screen and the knob tunes the slice shown, with speed-up on fast turns. Buttons for the step size, the next slice, and exit.</p></div>
   <div class="card"><h3>Status</h3><p>Standby when no SmartSDR is connected, Starting while the radio boots, Radio off when it doesn't answer.</p></div>
 </div>
 
-<h2>It can't change anything on your radio</h2>
-<p>SliceOled connects as a <strong>read-only, non-GUI client</strong>. It only listens to status and meter messages, never
-  sends a command that changes the radio, and doesn't take one of the radio's SmartSDR client slots. SmartSDR, Maestro and
-  your other apps keep working exactly as before.</p>
+<h2>It can't change anything on your radio, unless you let it</h2>
+<p>Out of the box, SliceOled connects as a <strong>read-only, non-GUI client</strong>. It only listens to status and meter
+  messages and never sends a command that changes the radio.</p>
+<p>VFO mode is off until you build it yourself with <code>ENABLE_RADIO_CONTROL</code> set to <code>true</code> in
+  <code>config.h</code>. Then it can send <strong>only</strong> two kinds of command: tune the slice shown
+  (<code>slice tune</code>) and make a slice active (<code>slice set &lt;n&gt; active=1</code>). It never keys the
+  transmitter or changes power, antennas, profiles or other settings, and the knob does nothing while you transmit.</p>
+<p>Either way it doesn't take one of the radio's SmartSDR client slots, so SmartSDR, Maestro and your other apps keep
+  working exactly as before.</p>
 
 <table>
   <tr><th>What</th><th>Port</th><th>Used for</th></tr>
@@ -214,6 +221,7 @@
   <tr><td>Meters frozen, frequency updates</td><td>A firewall is blocking UDP 4993 between the radio and the display.</td></tr>
   <tr><td>Screen stays black</td><td>Set PSRAM to OPI PSRAM and USB CDC On Boot to Enabled, then upload again.</td></tr>
   <tr><td>Knob goes the wrong way</td><td>Set <code>KNOB_REVERSED</code> to <code>true</code> in <code>config.h</code>.</td></tr>
+  <tr><td>Tapping the screen does nothing</td><td>VFO mode needs <code>ENABLE_RADIO_CONTROL</code> set to <code>true</code>, and the radio receiving with a slice open.</td></tr>
 </table>
 <p><strong>Found a problem, or have a concern or suggestion?</strong> Please
   <a href="https://github.com/va3mw/SliceOled/issues/new">open an issue on GitHub</a>. Say which radio and SliceOled version
@@ -251,7 +259,8 @@ My hardware:
 
 Please:
 1. Read the README and the code first. Keep Flex.cpp, Flex.h, Setup.cpp and Setup.h unchanged:
-   they are the read-only FlexRadio API client and the web setup page and do not depend on the screen.
+   they are the FlexRadio API client (read-only unless ENABLE_RADIO_CONTROL is on) and the web
+   setup page, and do not depend on the screen. Adapt Knob.cpp and Touch.cpp to my inputs.
 2. Replace the screen driver (Display_ST77916.*, esp_lcd_st77916.*, Canvas16.h) with one that
    works for my display. Prefer a well-known library (Arduino_GFX, Adafruit_GFX + the matching
    driver, U8g2 for monochrome OLEDs, or TFT_eSPI) and draw into an off-screen buffer that is sent

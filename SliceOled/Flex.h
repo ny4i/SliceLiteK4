@@ -69,3 +69,14 @@ int flexFoundCount();             // radios heard in the last 20 s
 const FlexFound* flexFound(int i);
 void flexWifiLost();
 bool flexLoop();                  // call every loop; true if something changed
+
+// ---- Radio control (only with ENABLE_RADIO_CONTROL in config.h) ----
+// Everything here acts on the slice shown on the Radio screen. Nothing is sent
+// while transmitting, to a locked slice, or when control is turned off.
+bool flexCanTune();               // receiving, a slice is shown, not locked, control enabled
+bool flexSliceLocked();           // the shown slice is locked in SmartSDR
+void flexTuneTo(double mhz);      // newest target wins; sent at most 20 times a second
+bool flexTuneBusy();              // a target is still waiting to be sent or confirmed
+bool flexNextSlice();             // move to the next open slice and make it active
+int flexOpenSlices();             // how many slices are open
+const char* flexControlError();   // short message from the last refused command, "" after 3 s

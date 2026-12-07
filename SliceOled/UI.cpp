@@ -1,4 +1,5 @@
 #include "UI.h"
+#include "Vfo.h"
 #include "config.h"
 #include "Flex.h"
 #include "version.h"
@@ -307,6 +308,39 @@ static void drawRadio(const UiStatus& st) {
   dots(SCREEN_RADIO);
 }
 
+// ---- VFO mode (knob tunes the radio) ----
+// Deliberately different from the normal Radio screen so nobody tunes by
+// accident: cyan ring, VFO badge, a bigger frequency and the buttons.
+static const uint16_t VFO_COL = c565(0x4FC3F7);   // cyan
+static const uint16_t BTN_BG  = c565(0x1C2B33);
+
+static void drawVfo() {
+  char buf[40];
+  ring(CX, CY, 177, 4, VFO_COL);
+  // small S-meter bar so you still see signals while tuning
+  sNeedle.update(flex.sDbm, 40.0f);
+  hBar(CX, 62, 70, 7, sFrac(sNeedle.disp), sFrac(sNeedle.peak), sCol);
+  sliceHeader(100, VFO_COL);
+  bool locked = flexSliceLocked();
+  long long hz = vfoShownHz();
+  snprintf(buf, sizeof(buf), "%lld.%03lld.%03lld", hz / 1000000, (hz / 1000) % 1000, hz % 1000);
+  textC(buf, CX, 170, &FreeSansBold24pt7b, locked ? MUTED : TEXT);
+  const char* err = flexControlError();
+  if (locked) textC("LOCKED in SmartSDR", CX, 200, &FreeSans9pt7b, WARN);
+  else if (err[0]) textC(err, CX, 200, &FreeSans9pt7b, WARN);
+  else textC("tap here to exit", CX, 200, &FreeSans9pt7b, DIM);
+  badge(CX, 232, "VFO", VFO_COL);
+  for (int i = 0; i < vfoButtonCount(); i++) {
+    const VfoButton& b = vfoButton(i);
+    int x, y, w, h;
+    vfoButtonRect(i, x, y, w, h);
+    bool on = b.enabled();
+    gfx->fillRoundRect(x, y, w, h, h / 2, BTN_BG);
+    gfx->drawRoundRect(x, y, w, h, h / 2, on ? VFO_COL : DIM);
+    textC(b.label(), x + w / 2, y + h / 2 + 6, &FreeSans9pt7b, on ? TEXT : DIM);
+  }
+}
+
 // ---- shared: what to show when there is nothing live ----
 static const char* stateWord(uint16_t& col) {
   col = TEXT;
@@ -453,7 +487,7 @@ static void drawHealth() {
   }
 
   if (flex.paStatus > 0) {
-    char b[16]; snprintf(b, sizeof(b), "PA FAULT %X", flex.paStatus);
+    char b[16]; snprintf(b, sizeof(b), "PA FAULT %X", (unsigned)(uint16_t)flex.paStatus);   // fault bits are 16-bit
     badge(CX, 306, b, WARN);
   } else if (flex.paStatus == 0) badge(CX, 306, "PA OK", OK_COL);
   else badge(CX, 306, flex.state == FLEX_TX ? "TX" : (flex.state == FLEX_RX ? "RX" : "STBY"),
@@ -534,6 +568,30 @@ void uiSplash(const char* line1, const char* line2) {
   gfx->flush();
 }
 
+// Hardware test screen: crosshair where the finger is, a ring where the last
+// tap / long press landed, and the knob edge count.
+void uiTouchTest(bool down, int x, int y, const char* last, int lx, int ly, long knobEdges, uint8_t chipId) {
+  char buf[40];
+  gfx->fillScreen(BLACK);
+  ring(CX, CY, 178, 2, DIM);
+  textC("Touch test", CX, 95, &FreeSansBold12pt7b, TEXT);
+  snprintf(buf, sizeof(buf), chipId ? "chip ID 0x%02X" : "touch chip not found", chipId);
+  textC(buf, CX, 122, &FreeSans9pt7b, chipId ? MUTED : WARN);
+  if (last[0]) {
+    ring(lx, ly, 22, 3, last[0] == 'L' ? PWR_COL : RX_COL);
+    textC(last, CX, 250, &FreeSansBold12pt7b, last[0] == 'L' ? PWR_COL : RX_COL);
+  }
+  snprintf(buf, sizeof(buf), "knob edges %ld", knobEdges);
+  textC(buf, CX, 280, &FreeSans9pt7b, MUTED);
+  if (down) {
+    gfx->drawFastHLine(x - 20, y, 41, TEXT);
+    gfx->drawFastVLine(x, y - 20, 41, TEXT);
+    snprintf(buf, sizeof(buf), "%d, %d", x, y);
+    textC(buf, CX, 200, &FreeSansBold18pt7b, TEXT);
+  }
+  gfx->flush();
+}
+
 void uiDraw(int screen, const UiStatus& st) {
   gfx->fillScreen(BLACK);
   trackHealth();
@@ -541,7 +599,13 @@ void uiDraw(int screen, const UiStatus& st) {
     case SCREEN_METERS:  drawMeters();    break;
     case SCREEN_HEALTH:  drawHealth();    break;
     case SCREEN_SETUP:   drawSetup(st);   break;
-    default:             drawRadio(st);   break;
+    default:
+      if (vfoActive() && flex.state == FLEX_RX && flex.haveSlice) drawVfo();
+      else {
+        drawRadio(st);
+        if (vfoActive()) ring(CX, CY, 177, 4, VFO_COL);   // transmitting: still in VFO mode, knob ignored
+      }
+      break;
   }
   gfx->flush();
 }

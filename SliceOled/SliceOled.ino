@@ -12,9 +12,13 @@
 // When the radio starts transmitting while the Setup screen is showing, the
 // display jumps to the Radio screen; the other screens stay where they are.
 //
-// The radio connection is read-only: a non-GUI API client that only
-// subscribes to status and meters, so it never takes a SmartSDR slot and
-// never changes anything on the radio.
+// VFO mode (only with ENABLE_RADIO_CONTROL in config.h): tap the Radio
+// screen and the knob tunes the slice shown, like a FlexControl; tap the
+// frequency to go back. See Vfo.cpp.
+//
+// The radio connection is a non-GUI API client, so it never takes a SmartSDR
+// slot. It is read-only unless ENABLE_RADIO_CONTROL is on; then it may only
+// tune the slice shown and make a slice active.
 //
 // Settings: config.h    Wi-Fi and optional radio IP: secrets.h (optional)
 // Radio choice: web page at http://sliceoled.local/ (or the display's IP):
@@ -35,14 +39,17 @@ const char* FLEX_IP = "";
 #include "Flex.h"
 #include "Setup.h"
 #include "UI.h"
+#include "Touch.h"
+#include "Knob.h"
+#include "Vfo.h"
 #include "version.h"
 
-// Rotary encoder (no push button on this board)
+#if TOUCH_TEST
+// Rotary encoder pins, for the test build only (Knob.cpp decodes it normally)
 #define PIN_ENC_A 8
 #define PIN_ENC_B 7
+#endif
 
-static volatile int32_t encCount = 0;
-static volatile uint32_t encLastUs = 0;
 
 static int screen = SCREEN_RADIO;
 static bool dirty = true;
@@ -52,12 +59,51 @@ static bool everConnected = false;   // splash until the first Wi-Fi connection
 static uint32_t wifiStartMs = 0, apStopAt = 0;
 static const uint32_t AP_FALLBACK_MS = 45000;   // never connected this long: start the setup network
 
-void IRAM_ATTR onEncoder() {
-  uint32_t now = micros();
-  if (now - encLastUs < 2000) return;          // debounce
-  encLastUs = now;
-  encCount += (digitalRead(PIN_ENC_B) == HIGH) ? 1 : -1;
+#if TOUCH_TEST
+// ---- Hardware test build (config.h TOUCH_TEST) ----
+// Shows and prints touches, and counts every edge on both knob pins so we can
+// see how many edges one click of the knob makes. Never returns.
+static volatile long testEdges = 0;
+void IRAM_ATTR onTestEdge() { testEdges = testEdges + 1; }
+
+static void runTouchTest() {
+  Serial.printf("Touch test: chip %s, ID 0x%02X\n", touchChipId() ? "found" : "NOT found", touchChipId());
+  pinMode(PIN_ENC_A, INPUT_PULLUP);
+  pinMode(PIN_ENC_B, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), onTestEdge, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), onTestEdge, CHANGE);
+  char last[24] = "";
+  int lx = 0, ly = 0;
+  bool wasDown = false;
+  long lastEdges = 0;
+  uint32_t lastDraw = 0, lastKnobMs = 0;
+  while (true) {
+    TouchEvent ev;
+    if (touchPoll(ev)) {
+      snprintf(last, sizeof(last), ev.kind == TOUCH_LONG ? "LONG %d,%d" : "TAP %d,%d", ev.x, ev.y);
+      lx = ev.x; ly = ev.y;
+      Serial.printf("Touch: %s\n", last);
+    }
+    TouchRaw r = touchRaw();
+    if (r.down && !wasDown) Serial.printf("Touch: down raw %d,%d -> screen %d,%d\n", r.rawX, r.rawY, r.x, r.y);
+    if (!r.down && wasDown) Serial.println("Touch: up");
+    wasDown = r.down;
+    // Knob: report the edge count once it has been still for half a second,
+    // with the pin levels where it came to rest.
+    long e = testEdges;
+    if (e != lastEdges) { lastEdges = e; lastKnobMs = millis(); }
+    if (lastKnobMs && millis() - lastKnobMs > 500) {
+      lastKnobMs = 0;
+      Serial.printf("Knob: %ld edges so far, at rest A=%d B=%d\n", e, digitalRead(PIN_ENC_A), digitalRead(PIN_ENC_B));
+    }
+    if (millis() - lastDraw > 50) {
+      lastDraw = millis();
+      uiTouchTest(r.down, r.x, r.y, last, lx, ly, e, touchChipId());
+    }
+    delay(2);
+  }
 }
+#endif
 
 static void startWifi() {
   WiFi.mode(WIFI_STA);
@@ -78,13 +124,17 @@ void setup() {
     Serial.println("Display init failed (PSRAM enabled? Tools > PSRAM > OPI PSRAM)");
     while (true) delay(1000);
   }
+  bool touchOk = touchBegin();
+  Serial.printf("Touch: %s (ID 0x%02X)\n", touchOk ? "found" : "not found", touchChipId());
+#if TOUCH_TEST
+  runTouchTest();
+#endif
   setupLoadWifi(WIFI_SSID, WIFI_PASS);   // saved on the display, else secrets.h
   uiSplash("Connecting to Wi-Fi", setupWifiSsid());
   setupLoadRadio(FLEX_IP);       // saved choice from the web page, else FLEX_IP
 
-  pinMode(PIN_ENC_A, INPUT_PULLUP);
-  pinMode(PIN_ENC_B, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(PIN_ENC_A), onEncoder, RISING);
+  knobBegin();
+  vfoBegin();
 
   startWifi();
 }
@@ -147,13 +197,17 @@ void loop() {
     dirty = true;
   }
 
-  // ---- Knob ----
-  noInterrupts();
-  int32_t steps = encCount;
-  encCount = 0;
-  interrupts();
-  if (steps != 0) {
-    if (KNOB_REVERSED) steps = -steps;
+  // ---- Touch: taps enter / leave VFO mode and press its buttons ----
+  TouchEvent tev;
+  if (touchPoll(tev) && vfoTouch(tev, screen == SCREEN_RADIO)) { dirty = true; lastDraw = 0; }
+  if (vfoLoop()) dirty = true;
+  if (vfoActive() && screen != SCREEN_RADIO) vfoExit("screen changed");   // never tune unseen
+
+  // ---- Knob: tunes in VFO mode, otherwise changes screens ----
+  int32_t steps = knobTake();
+  if (vfoKnob(steps)) {
+    if (steps) { dirty = true; lastDraw = 0; }
+  } else if (steps != 0) {
     screen = (screen + (steps > 0 ? 1 : SCREEN_COUNT - 1)) % SCREEN_COUNT;
     dirty = true;
     lastDraw = 0;                 // respond immediately

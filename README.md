@@ -3,7 +3,8 @@
 A small round desk meter for your **FlexRadio**. It shows the S-meter of the slice you're on
 when you receive, and forward power, SWR and mic level when you transmit. Turn the knob for
 bar graphs (S-meter, RF power, mic and compression) and a radio health page (supply voltage,
-PA temperature, fan), all on a 360×360 round screen.
+PA temperature, fan), all on a 360×360 round screen. If you turn it on, the knob can also
+tune the radio, like a FlexControl.
 
 **Web page:** https://va3mw.github.io/SliceOled/
 
@@ -67,12 +68,40 @@ The other screens stay where they are.
 
 The display's web address, the radio it's watching, and the firmware version.
 
-### It can't change anything on your radio
+### Tune from the knob (optional VFO mode)
 
-SliceOled connects as a **read-only, non-GUI client**. It only listens to status and meter
-messages. It never sends a command that changes the radio, and it doesn't use one of the
-radio's SmartSDR client slots, so SmartSDR, Maestro, SmartSDR for iOS and other apps keep working
-exactly as before.
+If you turn on `ENABLE_RADIO_CONTROL` in `config.h`, the knob can tune the radio, much like a
+FlexControl. **Tap the Radio screen** to enter VFO mode. A cyan ring, a **VFO** badge and a
+bigger frequency show that the knob now tunes the slice shown. Tap the frequency, or the
+**EXIT** button, to go back to changing screens. VFO mode also ends by itself after 20 seconds
+without a turn or tap, or if the radio goes to standby.
+
+<p align="center">
+  <img src="docs/screen-vfo.png" width="360" alt="SliceOled VFO mode: cyan ring, slice A USB 14.225.300, VFO badge, buttons 100 Hz, SLICE and EXIT">
+</p>
+
+- **Turning** tunes by the step size. Turn fast and it moves 5 or 25 times further.
+- **STEP** (the button showing the step) cycles 10 Hz, 100 Hz, 1 kHz, 5 kHz and 10 kHz. The
+  choice is remembered.
+- **SLICE** moves to the next open slice and makes it active.
+- **EXIT** leaves VFO mode.
+
+Tuning from SmartSDR, Maestro or a CAT program still works. Once the knob is still, the
+display takes the radio's frequency as its new starting point. While you transmit, the knob
+does nothing. A slice locked in SmartSDR shows **LOCKED** and isn't tuned.
+
+### It can't change anything on your radio, unless you let it
+
+Out of the box, SliceOled connects as a **read-only, non-GUI client**. It only listens to
+status and meter messages and never sends a command that changes the radio.
+
+With `ENABLE_RADIO_CONTROL` set to `true`, it can send **only two kinds of command**: tune the
+slice shown (`slice tune`) and make a slice active (`slice set <n> active=1`). It never keys
+the transmitter or changes power, antennas, profiles or any other setting. Every command is
+checked against that list before it's sent.
+
+Either way, it's a non-GUI client, so it doesn't use one of the radio's SmartSDR client slots.
+SmartSDR, Maestro, SmartSDR for iOS and other apps keep working exactly as before.
 
 ---
 
@@ -300,6 +329,10 @@ Open `SliceOled/config.h` to change these, then upload again:
 | `KNOB_REVERSED` | Set to `true` if turning the knob clockwise goes the wrong way. |
 | `FLEX_POWER_FULL_SCALE_W` | Full scale of the power meter in watts. `0` picks it from the radio's serial number: if the third group is `051x` or `052x` (a 500 W Aurora) the scale is 600 W; every other radio gets 120 W. Either way, full power sits a little below the top of the scale. Set it yourself if, for example, you run a 6700 at low power and want more resolution. |
 | `FLEX_METER_PORT` | The UDP port the radio sends meter data to (default 4993). Change it only if another program on the network already uses it. |
+| `ENABLE_RADIO_CONTROL` | `false` (default): read-only display, taps do nothing. `true`: tap the Radio screen for [VFO mode](#tune-from-the-knob-optional-vfo-mode), where the knob tunes the radio. |
+| `VFO_IDLE_TIMEOUT_S` | Seconds without a knob turn or tap before VFO mode ends by itself (default 20). |
+| `VFO_ACCEL_5X_MS`, `VFO_ACCEL_25X_MS` | Tuning speed-up: while the knob spins with clicks closer together than these many milliseconds on average, each click moves 5× or 25× the step (defaults 40 and 20). Make them smaller if the speed-up kicks in too easily. |
+| `TOUCH_TEST` | Leave `false`. `true` builds a hardware test that shows touches on screen and prints them, and knob counts, to the Serial Monitor. |
 
 ---
 
@@ -322,6 +355,8 @@ Open `SliceOled/config.h` to change these, then upload again:
 | `sliceoled.local` doesn't open | Some networks and older Android phones don't support `.local` names. Use the IP address shown on the Setup screen. |
 | Meters frozen, frequency still updates | A firewall between the display and the radio blocks UDP port 4993. Allow it, or pick another `FLEX_METER_PORT`. |
 | Knob goes the wrong way | Set `KNOB_REVERSED` to `true` in `config.h`. |
+| Tapping the screen does nothing | VFO mode needs `ENABLE_RADIO_CONTROL` set to `true`, the Radio screen showing, and the radio receiving with a slice open. |
+| VFO shows an error such as **Out of range** | The radio refused the command. The Serial Monitor shows the command and the radio's error code. |
 
 To see what the display is doing, keep it plugged into the computer and open
 **Tools → Serial Monitor** at **115200 baud**. It logs Wi-Fi, connection and TX/RX changes.
@@ -340,7 +375,7 @@ SliceOled uses the same open network API as SmartSDR and every other FlexRadio a
 | What | Port | Used for |
 |---|---|---|
 | Discovery broadcasts | UDP 4992 | Lists the radios on the network for the setup page |
-| API connection | TCP 4992 | Model, nickname, slices (frequency, mode, active/TX), connected stations, transmit state |
+| API connection | TCP 4992 | Model, nickname, slices (frequency, mode, active/TX, lock), connected stations, transmit state; in VFO mode also `slice tune` and `slice set <n> active=1` |
 | Meter stream (VITA-49) | UDP 4993 | Slice signal level, forward power, SWR, mic level and compression (10–40 times a second), plus supply voltage, PA temperature and fan speed when they change |
 | Ping | ICMP | Telling "switched off" apart from "on but not ready" |
 
@@ -354,7 +389,10 @@ readable.
 |---|---|---|
 | `Flex.cpp` / `Flex.h` | FlexRadio API client: discovery, connection, slice and meter parsing | **No**, works on any ESP32 |
 | `Setup.cpp` / `Setup.h` | The web setup page, the saved radio and Wi-Fi choices, and the `SliceOled-XXXX` Wi-Fi setup network | **No** |
-| `SliceOled.ino` | Wi-Fi, the knob and the main loop | A little (knob pins) |
+| `SliceOled.ino` | Wi-Fi and the main loop | No |
+| `Knob.cpp` / `Knob.h` | Knob: one pin pulses per click, A or B by direction; also works with normal quadrature encoders | A little (pins 8 and 7) |
+| `Touch.cpp` / `Touch.h` | CST816 touch: taps and long presses | **Yes** (I2C pins 11/12, INT 9, RST 10) |
+| `Vfo.cpp` / `Vfo.h` | VFO mode: tuning, speed-up and the on-screen buttons table | Button positions only |
 | `UI.cpp` / `UI.h` | Screen layouts (S-meter arc, power, SWR and mic bars, the Meters and Health screens) | **Partly**: standard Arduino_GFX calls, laid out for a 360×360 round screen |
 | `Display_ST77916.*`, `Canvas16.h`, `esp_lcd_st77916.*` | Driver for this board's screen | **Yes**, replace for other screens |
 | `FreeSans*.h` | Fonts | No |
@@ -411,7 +449,8 @@ My hardware:
 
 Please:
 1. Read the README and the code first. Keep Flex.cpp, Flex.h, Setup.cpp and Setup.h unchanged:
-   they are the read-only FlexRadio API client and the web setup page and do not depend on the screen.
+   they are the FlexRadio API client (read-only unless ENABLE_RADIO_CONTROL is on) and the web
+   setup page, and do not depend on the screen. Adapt Knob.cpp and Touch.cpp to my inputs.
 2. Replace the screen driver (Display_ST77916.*, esp_lcd_st77916.*, Canvas16.h) with one that
    works for my display. Prefer a well-known library (Arduino_GFX, Adafruit_GFX + the matching
    driver, U8g2 for monochrome OLEDs, or TFT_eSPI) and draw into an off-screen buffer that is sent

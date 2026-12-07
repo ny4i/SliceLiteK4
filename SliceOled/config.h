@@ -15,3 +15,25 @@
 // Local UDP port the radio sends meter data to. Change only if something else
 // on the display's network already uses it.
 #define FLEX_METER_PORT  4993
+
+// ---- Knob tuning (VFO mode), like a FlexControl ----
+// false (the default): SliceOled is a read-only display and never sends the
+// radio anything that changes it. true: tap the Radio screen to enter VFO mode
+// and the knob tunes the slice shown. The only commands it can then send are
+// "slice tune" and "slice set <n> active=1".
+#define ENABLE_RADIO_CONTROL  false
+
+// Leave VFO mode after this many seconds without a knob turn or tap.
+#define VFO_IDLE_TIMEOUT_S  20
+
+// Tuning speed-up: while the knob spins with clicks closer together than
+// these on average (milliseconds), each click moves 5x or 25x the step.
+// A slow turn is always 1x.
+#define VFO_ACCEL_5X_MS   40
+#define VFO_ACCEL_25X_MS  20
+
+// ---- Hardware test (leave false) ----
+// true: a test build that shows where the screen is touched and prints touch
+// positions, taps, long presses and knob edge counts to the serial monitor
+// (115200 baud). The radio and Wi-Fi are not started.
+#define TOUCH_TEST  false

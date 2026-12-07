@@ -7,7 +7,7 @@ how triangles are filled). Used to make the screenshots in the README.
     python tools/render_screens.py        (needs Pillow: pip install pillow)
 
 Writes docs/screen-rx.png, screen-tx.png, screen-meters.png, screen-health.png
-and screen-setup.png.
+screen-setup.png, screen-wifi.png and screen-vfo.png.
 """
 import math
 import os
@@ -359,6 +359,39 @@ def draw_health(name, supply, tx_low, pa_amps, pa_temp, fet_temp, fan, pa_status
     return s.img
 
 
+# ---- VFO mode (mirrors drawVfo / vfoButtonRect) ----
+VFO_COL, BTN_BG = rgb(0x4FC3F7), rgb(0x1C2B33)
+SLOT_DEG, SLOT_R, BTN_W, BTN_H = [180, 140, 220, 100, 260], 128, 78, 38
+
+
+def ring(s, x, y, r, thick, col):
+    for i in range(thick):
+        s.circle(x, y, r - i, col)
+
+
+def button_rect(i):
+    a = SLOT_DEG[i % len(SLOT_DEG)] * math.pi / 180
+    cx = W // 2 + lround(SLOT_R * math.sin(a))
+    cy = H // 2 - lround(SLOT_R * math.cos(a))
+    return cx - BTN_W // 2, cy - BTN_H // 2, BTN_W, BTN_H
+
+
+def draw_vfo(disp_dbm, peak_dbm, letter, mode, hz, buttons):
+    s = Screen()
+    ring(s, CX, CY, 177, 4, VFO_COL)
+    hbar(s, CX, 62, 70, 7, s_frac(disp_dbm), s_frac(peak_dbm), s_col)
+    slice_header(s, 100, VFO_COL, letter, mode)
+    s.text_c("%d.%03d.%03d" % (hz // 1000000, (hz // 1000) % 1000, hz % 1000), CX, 170, B24, TEXT)
+    s.text_c("tap here to exit", CX, 200, F9, DIM)
+    badge(s, CX, 232, "VFO", VFO_COL)
+    for i, (label, on) in enumerate(buttons):
+        x, y, w, h = button_rect(i)
+        s.fill_round_rect(x, y, w, h, h // 2, BTN_BG)
+        s.d.rounded_rectangle([x, y, x + w - 1, y + h - 1], radius=h // 2, outline=VFO_COL if on else DIM)
+        s.text_c(label, x + w // 2, y + h // 2 + 6, F9, TEXT if on else DIM)
+    return s.img
+
+
 def framed(img, scale=2, pad=36):
     """Round screen inside a dark bezel, enlarged for the README."""
     big = img.resize((W * scale, H * scale), Image.NEAREST)
@@ -393,4 +426,7 @@ if __name__ == "__main__":
                          pa_temp=34, fet_temp=None, fan=1050, pa_status=None, state="RX")
     framed(health).save(os.path.join(docs, "screen-health.png"))
     framed(draw_wifi_setup("SliceOled-3F2A")).save(os.path.join(docs, "screen-wifi.png"))
-    print("wrote docs/screen-rx/tx/meters/health/setup/wifi.png")
+    vfo = draw_vfo(disp_dbm=-82, peak_dbm=-79, letter="A", mode="USB", hz=14225300,
+                   buttons=[("100 Hz", True), ("SLICE", True), ("EXIT", True)])
+    framed(vfo).save(os.path.join(docs, "screen-vfo.png"))
+    print("wrote docs/screen-rx/tx/meters/health/setup/wifi/vfo.png")

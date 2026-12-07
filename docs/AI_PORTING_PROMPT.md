@@ -33,7 +33,16 @@ anything.
 ## What to keep
 - Keep Flex.cpp, Flex.h, Setup.cpp and Setup.h unchanged. They are the FlexRadio API client
   (discovery, TCP 4992 status, VITA-49 meters on UDP) and the web setup page. They don't depend
-  on the screen. The client must stay read-only: never send a command that changes the radio.
+  on the screen. The client is read-only unless ENABLE_RADIO_CONTROL (config.h) is true; even
+  then it may only send "slice tune" and "slice set <n> active=1", through sendControl(), which
+  checks every command against that list. Don't add any other command that changes the radio.
+- Knob.cpp reads a rotary encoder (the Waveshare knob pulses one pin per click; normal quadrature encoders work too); change only its pins if you have one.
+  Touch.cpp is for this board's CST816 touch chip (I2C 11/12, INT 9, RST 10): replace it for a
+  different touch chip, or leave it out if there is no touchscreen.
+- VFO mode (Vfo.cpp) needs a way to enter and leave it and to press its buttons. On this board
+  that is a tap. Without a touchscreen, use a push button instead: short press enters and
+  leaves, long press steps through the buttons. With no encoder, leave VFO mode out and keep
+  ENABLE_RADIO_CONTROL false.
 - Keep the web setup page, the saved radio choice, and the automatic jump from the Setup screen
   to the Radio screen when transmit starts.
 - Keep Wi-Fi details in secrets.h only (git ignores it). Never put my password in another file.
@@ -69,8 +78,9 @@ anything.
    On a small screen, drop the least important items rather than using text too small to read.
    On a monochrome screen, use filled vs outlined segments or inverse video instead of colour,
    and show "S9+" and high SWR in inverse or bold so they still stand out.
-3. Inputs in SliceOled.ino: adapt the knob code to my inputs. Encoder or buttons switch
-   between screens. With no inputs, show the Setup screen until a radio is chosen, then stay on
+3. Inputs: adapt Knob.cpp / Touch.cpp to my inputs. Encoder or buttons switch
+   between screens. If radio control is wanted, keep VFO mode working with my inputs (see
+   "What to keep"); on a small screen show the VFO buttons as a row or a menu. With no inputs, show the Setup screen until a radio is chosen, then stay on
    the Radio screen.
 4. Brightness and screen care: for an OLED, add a config.h setting that dims the screen after
    N minutes with the radio in standby or off, and wakes it on the next state change.
