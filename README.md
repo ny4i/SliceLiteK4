@@ -168,6 +168,12 @@ Open a web browser on any computer or phone on the same network and go to:
 - **http://sliceoled.local/**, or
 - the IP address shown on the display's **Setup** screen (turn the knob to reach it).
 
+<p align="center">
+  <img src="docs/screen-setup.png" width="360" alt="SliceOled Setup screen showing the display's IP address 192.168.1.142, sliceoled.local, and the chosen radio">
+  <br>
+  <em>The Setup screen: the address to type into your browser, and the radio being watched</em>
+</p>
+
 The page lists every FlexRadio it can hear on the network, with its model, nickname, callsign and
 who is connected. Click **Use this radio**, or type an IP address and click **Use this IP**.
 The choice is saved on the display and survives restarts and power cuts.

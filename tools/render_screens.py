@@ -1,4 +1,4 @@
-"""Render the SliceOled Radio screen (RX and TX) to PNG on a PC.
+"""Render the SliceOled screens (Radio RX, Radio TX and Setup) to PNG on a PC.
 
 Mirrors the drawing code in SliceOled/UI.cpp and uses the same GFX fonts, so
 the pictures match the display pixel for pixel (apart from tiny differences in
@@ -6,7 +6,7 @@ how triangles are filled). Used to make the screenshots in the README.
 
     python tools/render_screens.py        (needs Pillow: pip install pillow)
 
-Writes docs/screen-rx.png and docs/screen-tx.png.
+Writes docs/screen-rx.png, docs/screen-tx.png and docs/screen-setup.png.
 """
 import math
 import os
@@ -245,6 +245,28 @@ def draw_tx(fwd_w, peak_w, fs, swr, mic_db, mic_peak, letter, mode, mhz):
     return s.img
 
 
+def fw_version():
+    src = open(os.path.join(SKETCH, "version.h"), encoding="utf-8").read()
+    return re.search(r'FW_VERSION\s+"([^"]+)"', src).group(1)
+
+
+def draw_setup(ip, nickname, model, radio_ip):
+    s = Screen()
+    s.circle(CX, CY, 173, DIM)
+    s.text_c("setup", CX, 66, F9, MUTED)
+    s.text_c("To choose your radio, open", CX, 104, F9, TEXT)
+    s.text_c("a web browser and go to", CX, 126, F9, TEXT)
+    s.text_c(ip, CX, 172, B18 if s.text_width(ip, B18) <= 300 else B12, RX_COL)
+    s.text_c("or  sliceoled.local", CX, 200, F12, MUTED)
+    s.fill_rect(CX - 110, 220, 220, 1, DIM)
+    name = (nickname or "radio") + ("  " + model if model else "")
+    s.text_c(name, CX, 248, B12, TEXT)
+    s.text_c(radio_ip, CX, 272, F9, MUTED)
+    s.text_c("version " + fw_version(), CX, 306, F9, MUTED)
+    dots(s, 1)
+    return s.img
+
+
 def framed(img, scale=2, pad=36):
     """Round screen inside a dark bezel, enlarged for the README."""
     big = img.resize((W * scale, H * scale), Image.NEAREST)
@@ -270,4 +292,6 @@ if __name__ == "__main__":
     tx = draw_tx(fwd_w=72, peak_w=86, fs=120, swr=1.32, mic_db=-12, mic_peak=-6, letter="A", mode="USB", mhz=14.225)
     framed(rx).save(os.path.join(docs, "screen-rx.png"))
     framed(tx).save(os.path.join(docs, "screen-tx.png"))
-    print("wrote docs/screen-rx.png and docs/screen-tx.png")
+    setup = draw_setup(ip="192.168.1.142", nickname="Shack", model="FLEX-6600", radio_ip="192.168.1.50")
+    framed(setup).save(os.path.join(docs, "screen-setup.png"))
+    print("wrote docs/screen-rx.png, docs/screen-tx.png and docs/screen-setup.png")
