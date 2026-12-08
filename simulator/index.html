@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+   <title>SliceOled screen preview</title>
+   <style>
+      :root { color-scheme: dark; font-family: Arial, sans-serif; background: #111412; color: #f1efe8; }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
+      main { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 36px; padding: 24px; }
+      .device { width: min(90vw, 520px); aspect-ratio: 1; padding: 9px; border-radius: 50%; background: #202321; box-shadow: 0 20px 55px #0009, inset 0 0 0 3px #333; }
+      canvas { display: block; width: 100%; height: 100%; border-radius: 50%; background: #000; }
+      .controls { width: min(90vw, 350px); display: grid; gap: 15px; }
+      h1 { font-size: 22px; margin: 0; }
+      p { color: #aaa9a1; line-height: 1.4; margin: 0; }
+      label { display: grid; gap: 5px; color: #aaa9a1; font-size: 14px; }
+      select, button, input[type="text"] { font: inherit; color: #f1efe8; background: #242824; border: 1px solid #535a52; border-radius: 8px; padding: 9px 12px; }
+      button { cursor: pointer; }
+      button:hover, button:focus-visible { border-color: #5dcaa5; }
+      .pages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+      .pages button { padding: 8px 4px; font-size: 13px; }
+      .pages button[aria-pressed="true"] { background: #2b584b; border-color: #5dcaa5; }
+      input[type="range"] { width: 100%; accent-color: #5dcaa5; }
+      .hint { font-size: 13px; }
+      @media (max-width: 750px) { main { gap: 22px; } .controls { order: -1; } }
+   </style>
+</head>
+<body>
+   <main>
+      <div class="device"><canvas id="display" width="360" height="360" aria-label="Simulated SliceOled display"></canvas></div>
+      <section class="controls" aria-label="Preview controls">
+         <h1>SliceOled screen preview</h1>
+         <p>Preview the 360×360 Waveshare layout with sample values or live Elecraft K4 readings.</p>
+         <label>Data source
+            <select id="source"><option value="demo">Sample data</option><option value="live">Live K4</option></select>
+         </label>
+         <label id="ip-label" hidden>K4 IPv4 address
+            <input id="radio-ip" type="text" inputmode="decimal" placeholder="192.168.1.100">
+         </label>
+         <button id="connect" type="button" hidden>Connect to K4</button>
+         <button id="discover" type="button" hidden>Find K4 on this network</button>
+         <div id="found" class="hint" hidden></div>
+         <p id="connection" class="hint" hidden></p>
+         <div class="pages" role="group" aria-label="Screens">
+            <button type="button" data-screen="0">Radio</button>
+            <button type="button" data-screen="1">Meters</button>
+            <button type="button" data-screen="2">Health</button>
+            <button type="button" data-screen="3">Setup</button>
+         </div>
+         <label id="state-label">Radio state
+            <select id="state">
+               <option value="rx">Receiving</option>
+               <option value="tx">Transmitting</option>
+               <option value="standby">Standby</option>
+               <option value="off">Radio off</option>
+               <option value="starting">Starting</option>
+               <option value="no-radio">No radio</option>
+               <option value="no-wifi">No Wi-Fi</option>
+            </select>
+         </label>
+         <label id="signal-label">S-meter <output id="signal-value">-61 dBm</output>
+            <input id="signal" type="range" min="-127" max="-13" value="-61">
+         </label>
+         <label id="power-label">Forward power <output id="power-value">86 W</output>
+            <input id="power" type="range" min="0" max="120" value="86">
+         </label>
+         <label id="swr-label">SWR <output id="swr-value">1.32</output>
+            <input id="swr" type="range" min="1" max="3" step="0.01" value="1.32">
+         </label>
+         <label id="mic-label">ALC <output id="mic-value">7 bars</output>
+            <input id="mic" type="range" min="0" max="42" value="7">
+         </label>
+         <p class="hint">Use the screen buttons, ←/→ keys, or mouse wheel over the display to turn the virtual knob. Meter peaks hold for one second.</p>
+      </section>
+   </main>
+   <script src="preview.js"></script>
+</body>
+</html>

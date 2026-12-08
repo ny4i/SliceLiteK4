@@ -1,7 +1,7 @@
 #include "UI.h"
 #include "Vfo.h"
 #include "config.h"
-#include "Flex.h"
+#include "K4.h"
 #include "version.h"
 #include <Arduino_GFX_Library.h>
 #include "Display_ST77916.h"
@@ -72,9 +72,9 @@ static void dots(int active) {
   }
 }
 
-// ---- screen 1: FlexRadio meters ----
+// ---- screen 1: K4 meters ----
 // A 270-degree segmented arc runs round the edge (gap at the bottom for the
-// RX/TX badge). RX: S-meter. TX: forward power on the arc, SWR and mic bars
+// RX/TX badge). RX: S-meter. TX: forward power on the arc, SWR and ALC bars
 // in the middle.
 
 static const uint16_t SEG_OFF  = c565(0x262624);
@@ -150,8 +150,9 @@ static uint16_t sCol(float f) { return f <= 0.6f ? RX_COL : OVER_COL; }
 static uint16_t pwrCol(float f) { return f <= 0.9f ? PWR_COL : WARN; }
 static float swrFrac(float s) { return isnan(s) ? NAN : constrain((s - 1.0f) / 2.0f, 0.0f, 1.0f); }   // 1.0 .. 3.0
 static uint16_t swrCol(float f) { return f < 0.25f ? OK_COL : (f < 0.5f ? PWR_COL : WARN); }        // <1.5, <2, above
-static float micFrac(float db) { return isnan(db) ? NAN : constrain((db + 40.0f) / 45.0f, 0.0f, 1.0f); } // -40 .. +5 dBFS
-static uint16_t micCol(float f) { return f < 30.0f / 45 ? RX_COL : (f <= 40.0f / 45 ? OK_COL : WARN); } // -10..0 green
+// TM documents ALC as bars without a maximum; use 42 as a provisional scale.
+static float alcFrac(float bars) { return isnan(bars) ? NAN : constrain(bars / 42.0f, 0.0f, 1.0f); }
+static uint16_t alcCol(float f) { return f < 0.7f ? RX_COL : (f < 0.9f ? OK_COL : WARN); }
 
 // Meter ballistics: instant attack, steady fall, short peak hold.
 struct Needle {
@@ -186,14 +187,14 @@ static void badge(int cx, int y, const char* s, uint16_t bg) {
 }
 
 static void sliceHeader(int y, uint16_t col) {
-  if (!flex.haveSlice) return;
-  char letter[2] = {flex.sliceLetter, 0};
-  int mw = flex.mode[0] ? textWidth(flex.mode, &FreeSansBold12pt7b) : 0;
+  if (!k4.haveSlice) return;
+  char letter[2] = {k4.sliceLetter, 0};
+  int mw = k4.mode[0] ? textWidth(k4.mode, &FreeSansBold12pt7b) : 0;
   int total = 26 + (mw ? 8 + mw : 0);
   int x0 = CX - total / 2;
   gfx->fillRoundRect(x0, y - 19, 26, 26, 6, col);
   textC(letter, x0 + 13, y, &FreeSansBold12pt7b, BLACK);
-  if (mw) text(flex.mode, x0 + 34, y, &FreeSansBold12pt7b, col);
+  if (mw) text(k4.mode, x0 + 34, y, &FreeSansBold12pt7b, col);
 }
 
 static void fmtFreq(char* buf, size_t n, double mhz) {
@@ -213,35 +214,35 @@ static void radioMessage(const char* big, uint16_t bigCol, const char* l1, const
 
 static void drawRadio(const UiStatus& st) {
   char buf[48], buf2[48], setupUrl[40];
-  const char* name = flex.nickname[0] ? flex.nickname : "FlexRadio";
+  const char* name = k4.nickname[0] ? k4.nickname : "Elecraft K4";
   snprintf(setupUrl, sizeof(setupUrl), "setup: %s", st.ip.c_str());
-  switch (flex.state) {
-    case FLEX_NO_WIFI:
+  switch (k4.state) {
+    case K4_NO_WIFI:
       radioMessage("No Wi-Fi", WARN, "display is offline", nullptr, "--", MUTED);
       break;
-    case FLEX_CHECKING:
+    case K4_CHECKING:
       radioMessage("Looking", TEXT, "for the radio at", st.radioIp, "...", MUTED, setupUrl);
       break;
-    case FLEX_OFF:
+    case K4_OFF:
       snprintf(buf, sizeof(buf), "%s does not answer", st.radioIp);
       radioMessage("Radio off", WARN, "powered off or unplugged", buf, "OFF", MUTED, setupUrl);
       break;
-    case FLEX_NO_API:
+    case K4_NO_API:
       radioMessage("Starting", PWR_COL, "radio answers ping but", "is not ready yet", "WAIT", PWR_COL);
       break;
-    case FLEX_NO_RADIO:
+    case K4_NO_RADIO:
       radioMessage("No radio", TEXT, "choose one on the web page", "sliceoled.local", "SET", MUTED, setupUrl);
       break;
-    case FLEX_STANDBY:
-      snprintf(buf, sizeof(buf), "%s %s", name, flex.model);
+    case K4_STANDBY:
+      snprintf(buf, sizeof(buf), "%s %s", name, k4.model);
       radioMessage("Standby", PWR_COL, "no operator connected", buf, "STBY", PWR_COL);
       break;
-    case FLEX_RX: {
-      if (!flex.haveSlice) {
+    case K4_RX: {
+      if (!k4.haveSlice) {
         radioMessage("No slice", TEXT, "operator connected,", "no slice open", "RX", RX_COL);
         break;
       }
-      sNeedle.update(flex.sDbm, 40.0f);             // falls back at 40 dB per second
+      sNeedle.update(k4.sDbm, 40.0f);             // falls back at 40 dB per second
       arcGauge(sFrac(sNeedle.disp), sFrac(sNeedle.peak), sCol);
       const char* lab[] = {"1", "3", "5", "7", "9", "+20", "+40", "+60"};
       const float dbm[] = {-121, -109, -97, -85, -73, -53, -33, -13};
@@ -253,18 +254,22 @@ static void drawRadio(const UiStatus& st) {
       else if (d <= -73.0f) snprintf(buf, sizeof(buf), "S%d", (int)constrain(floorf((d + 127.0f) / 6.0f), 0, 9));
       else snprintf(buf, sizeof(buf), "S9+%d", (int)lroundf(d + 73.0f));
       textC(buf, CX, 170, &FreeSansBold24pt7b, d > -73.0f ? OVER_COL : TEXT);
-      if (!isnan(d)) { snprintf(buf, sizeof(buf), "%.0f dBm", d); textC(buf, CX, 196, &FreeSans12pt7b, MUTED); }
-      fmtFreq(buf, sizeof(buf), flex.freqMHz);
+      if (!isnan(d)) {
+        if (k4.sZeroBars && d <= -127.0f) snprintf(buf, sizeof(buf), "0 bars");
+        else snprintf(buf, sizeof(buf), "%.0f dBm", d);
+        textC(buf, CX, 196, &FreeSans12pt7b, MUTED);
+      }
+      fmtFreq(buf, sizeof(buf), k4.freqMHz);
       textC(buf, CX, 238, &FreeSansBold18pt7b, TEXT);
-      const char* sub = flex.station[0] ? flex.station : name;
+      const char* sub = k4.station[0] ? k4.station : name;
       if (textWidth(sub, &FreeSans9pt7b) < 140) textC(sub, CX, 262, &FreeSans9pt7b, MUTED);
       badge(CX, 296, "RX", RX_COL);
       break;
     }
-    case FLEX_TX: {
-      float fs = flex.powerFullScaleW;
-      pNeedle.update(flex.fwdW, fs * 0.6f);
-      micNeedle.update(flex.micPeakDb, 30.0f);
+    case K4_TX: {
+      float fs = k4.powerFullScaleW;
+      pNeedle.update(k4.fwdW, fs * 0.6f);
+      micNeedle.update(k4.alcBars, 30.0f);
       float pf = isnan(pNeedle.disp) ? NAN : constrain(pNeedle.disp / fs, 0.0f, 1.0f);
       float pp = isnan(pNeedle.peak) ? NAN : constrain(pNeedle.peak / fs, 0.0f, 1.0f);
       arcGauge(pf, pp, pwrCol);
@@ -282,29 +287,29 @@ static void drawRadio(const UiStatus& st) {
 
       // SWR row
       text("SWR", CX - 85, 186, &FreeSans9pt7b, MUTED);
-      float sf = swrFrac(flex.swr);
-      bool swrValid = !isnan(flex.swr) && !isnan(w) && w > 1.0f;
-      snprintf(buf, sizeof(buf), swrValid ? "%.2f" : "--", flex.swr);
+      float sf = swrFrac(k4.swr);
+      bool swrValid = !isnan(k4.swr) && !isnan(w) && w > 1.0f;
+      snprintf(buf, sizeof(buf), swrValid ? "%.2f" : "--", k4.swr);
       text(buf, CX + 85 - textWidth(buf, &FreeSansBold12pt7b), 188, &FreeSansBold12pt7b, swrValid ? swrCol(sf) : MUTED);
       hBar(CX, 196, 85, 9, swrValid ? sf : NAN, NAN, swrCol);
 
-      // Mic row
-      text("MIC", CX - 85, 228, &FreeSans9pt7b, MUTED);
+      // K4 TM reports ALC bars, not microphone level in dB.
+      text("ALC", CX - 85, 228, &FreeSans9pt7b, MUTED);
       float m = micNeedle.peak;                     // number shows the held peak
       if (isnan(m)) snprintf(buf2, sizeof(buf2), "--");
-      else snprintf(buf2, sizeof(buf2), "%.0f dB", m);
+      else snprintf(buf2, sizeof(buf2), "%.0f bars", m);
       text(buf2, CX + 85 - textWidth(buf2, &FreeSansBold12pt7b), 230, &FreeSansBold12pt7b,
-           isnan(m) ? MUTED : micCol(micFrac(m)));
-      hBar(CX, 238, 85, 9, micFrac(flex.micDb), micFrac(micNeedle.peak), micCol);
+           isnan(m) ? MUTED : alcCol(alcFrac(m)));
+      hBar(CX, 238, 85, 9, alcFrac(k4.alcBars), alcFrac(micNeedle.peak), alcCol);
 
-      fmtFreq(buf, sizeof(buf), flex.freqMHz);
-      if (flex.haveSlice) textC(buf, CX, 270, &FreeSans12pt7b, TEXT);
+      fmtFreq(buf, sizeof(buf), k4.freqMHz);
+      if (k4.haveSlice) textC(buf, CX, 270, &FreeSans12pt7b, TEXT);
       badge(CX, 300, "TX", TX_COL);
       break;
     }
   }
-  if (flex.state != FLEX_RX) sNeedle = newSNeedle();
-  if (flex.state != FLEX_TX) { pNeedle = Needle(); micNeedle = newMicNeedle(); }
+  if (k4.state != K4_RX) sNeedle = newSNeedle();
+  if (k4.state != K4_TX) { pNeedle = Needle(); micNeedle = newMicNeedle(); }
   dots(SCREEN_RADIO);
 }
 
@@ -318,15 +323,15 @@ static void drawVfo() {
   char buf[40];
   ring(CX, CY, 177, 4, VFO_COL);
   // small S-meter bar so you still see signals while tuning
-  sNeedle.update(flex.sDbm, 40.0f);
+  sNeedle.update(k4.sDbm, 40.0f);
   hBar(CX, 62, 70, 7, sFrac(sNeedle.disp), sFrac(sNeedle.peak), sCol);
   sliceHeader(100, VFO_COL);
-  bool locked = flexSliceLocked();
+  bool locked = k4SliceLocked();
   long long hz = vfoShownHz();
   snprintf(buf, sizeof(buf), "%lld.%03lld.%03lld", hz / 1000000, (hz / 1000) % 1000, hz % 1000);
   textC(buf, CX, 170, &FreeSansBold24pt7b, locked ? MUTED : TEXT);
-  const char* err = flexControlError();
-  if (locked) textC("LOCKED in SmartSDR", CX, 200, &FreeSans9pt7b, WARN);
+  const char* err = k4ControlError();
+  if (locked) textC("VFO LOCKED", CX, 200, &FreeSans9pt7b, WARN);
   else if (err[0]) textC(err, CX, 200, &FreeSans9pt7b, WARN);
   else textC("tap here to exit", CX, 200, &FreeSans9pt7b, DIM);
   badge(CX, 232, "VFO", VFO_COL);
@@ -344,15 +349,15 @@ static void drawVfo() {
 // ---- shared: what to show when there is nothing live ----
 static const char* stateWord(uint16_t& col) {
   col = TEXT;
-  switch (flex.state) {
-    case FLEX_NO_WIFI:  col = WARN;    return "No Wi-Fi";
-    case FLEX_CHECKING:                return "Looking";
-    case FLEX_OFF:      col = WARN;    return "Radio off";
-    case FLEX_NO_API:   col = PWR_COL; return "Starting";
-    case FLEX_NO_RADIO:                return "No radio";
-    case FLEX_STANDBY:  col = PWR_COL; return "Standby";
-    case FLEX_RX:       col = RX_COL;  return "Receiving";
-    case FLEX_TX:       col = TX_COL;  return "Transmitting";
+  switch (k4.state) {
+    case K4_NO_WIFI:  col = WARN;    return "No Wi-Fi";
+    case K4_CHECKING:                return "Looking";
+    case K4_OFF:      col = WARN;    return "Radio off";
+    case K4_NO_API:   col = PWR_COL; return "Starting";
+    case K4_NO_RADIO:                return "No radio";
+    case K4_STANDBY:  col = PWR_COL; return "Standby";
+    case K4_RX:       col = RX_COL;  return "Receiving";
+    case K4_TX:       col = TX_COL;  return "Transmitting";
   }
   return "";
 }
@@ -382,10 +387,9 @@ static float compFrac(float db) { return isnan(db) ? NAN : constrain(db / 25.0f,
 static uint16_t compCol(float f) { return f <= 15.0f / 25 ? OK_COL : (f <= 20.0f / 25 ? PWR_COL : WARN); }
 
 static void drawMeters() {
-  bool rx = flex.state == FLEX_RX, tx = flex.state == FLEX_TX;
+  bool rx = k4.state == K4_RX, tx = k4.state == K4_TX;
   if (!rx && !tx) {
-    notLive("meters", flex.state == FLEX_STANDBY ? "meters show when SmartSDR" : nullptr,
-            flex.state == FLEX_STANDBY ? "is connected to the radio" : nullptr, SCREEN_METERS);
+    notLive("meters", nullptr, nullptr, SCREEN_METERS);
     mS = newSNeedle(); mPwr = Needle(); mMic = newMicNeedle(); mComp = newMicNeedle();
     return;
   }
@@ -394,8 +398,8 @@ static void drawMeters() {
   char buf[24];
   const int BAR_H = 12, Y0 = 98, DY = 52;
 
-  // S-meter (receive only; blank while transmitting, as SmartSDR does)
-  mS.update(rx && flex.haveSlice ? flex.sDbm : NAN, 40.0f);
+  // S-meter is receive only.
+  mS.update(rx && k4.haveSlice ? k4.sDbm : NAN, 40.0f);
   float d = mS.peak;
   if (isnan(d)) snprintf(buf, sizeof(buf), "--");
   else if (d <= -73.0f) snprintf(buf, sizeof(buf), "S%d", (int)constrain(floorf((d + 127.0f) / 6.0f), 0, 9));
@@ -404,8 +408,8 @@ static void drawMeters() {
   hBar(CX, Y0 + 8, ROW_HALF, BAR_H, sFrac(mS.disp), sFrac(mS.peak), sCol);
 
   // RF power (transmit only)
-  float fs = flex.powerFullScaleW;
-  mPwr.update(tx ? flex.fwdW : NAN, fs * 0.6f);
+  float fs = k4.powerFullScaleW;
+  mPwr.update(tx ? k4.fwdW : NAN, fs * 0.6f);
   float w = mPwr.peak;
   if (isnan(w)) snprintf(buf, sizeof(buf), "--");
   else snprintf(buf, sizeof(buf), w < 10 ? "%.1f W" : "%.0f W", w);
@@ -413,16 +417,16 @@ static void drawMeters() {
   hBar(CX, Y0 + DY + 8, ROW_HALF, BAR_H, isnan(mPwr.disp) ? NAN : constrain(mPwr.disp / fs, 0.0f, 1.0f),
        isnan(w) ? NAN : constrain(w / fs, 0.0f, 1.0f), pwrCol);
 
-  // Mic level (live on receive too, so the level can be set before keying)
-  mMic.update(flex.micPeakDb, 30.0f);
+  // The K4 only reports ALC bars while transmitting.
+  mMic.update(tx ? k4.alcBars : NAN, 30.0f);
   float m = mMic.peak;
   if (isnan(m) || m < -100) snprintf(buf, sizeof(buf), "--");
-  else snprintf(buf, sizeof(buf), "%.0f dB", m);
-  rowText(Y0 + 2 * DY, "MIC", buf, (isnan(m) || m < -100) ? MUTED : micCol(micFrac(m)));
-  hBar(CX, Y0 + 2 * DY + 8, ROW_HALF, BAR_H, micFrac(flex.micDb), micFrac(mMic.peak), micCol);
+  else snprintf(buf, sizeof(buf), "%.0f bars", m);
+  rowText(Y0 + 2 * DY, "ALC", buf, isnan(m) ? MUTED : alcCol(alcFrac(m)));
+  hBar(CX, Y0 + 2 * DY + 8, ROW_HALF, BAR_H, tx ? alcFrac(k4.alcBars) : NAN, alcFrac(mMic.peak), alcCol);
 
   // Compression: level into the speech clipper above 0 dBFS (transmit only)
-  float c = tx && !isnan(flex.compDb) ? max(0.0f, flex.compDb) : NAN;
+  float c = tx && !isnan(k4.compDb) ? max(0.0f, k4.compDb) : NAN;
   mComp.update(c, 20.0f);
   float cp = mComp.peak;
   if (isnan(cp)) snprintf(buf, sizeof(buf), "--");
@@ -442,24 +446,24 @@ static uint16_t voltCol(float v) { return (v < 12.5f || v > 14.8f) ? WARN : (v <
 static uint16_t tempCol(float c) { return c > 70 ? WARN : (c > 55 ? PWR_COL : TEXT); }
 
 static void trackHealth() {       // called every frame from uiDraw, whatever the screen
-  bool tx = flex.state == FLEX_TX;
+  bool tx = k4.state == K4_TX;
   if (tx && !healthWasTx) txLowV = NAN;
-  if (tx && !isnan(flex.supplyV)) txLowV = isnan(txLowV) ? flex.supplyV : min(txLowV, flex.supplyV);
+  if (tx && !isnan(k4.supplyV)) txLowV = isnan(txLowV) ? k4.supplyV : min(txLowV, k4.supplyV);
   healthWasTx = tx;
-  if (flex.state != FLEX_TX && flex.state != FLEX_RX && flex.state != FLEX_STANDBY) txLowV = NAN;
+  if (k4.state != K4_TX && k4.state != K4_RX && k4.state != K4_STANDBY) txLowV = NAN;
 }
 
 static void drawHealth() {
-  if (flex.state != FLEX_RX && flex.state != FLEX_TX && flex.state != FLEX_STANDBY) {
+  if (k4.state != K4_RX && k4.state != K4_TX && k4.state != K4_STANDBY) {
     notLive("radio health", "readings show once the", "display is connected", SCREEN_HEALTH);
     return;
   }
   ring(CX, CY, 173, 1, DIM);
   textC("radio health", CX, 58, &FreeSans9pt7b, MUTED);
   char name[48];
-  snprintf(name, sizeof(name), "%s", flex.nickname[0] ? flex.nickname : "FlexRadio");
-  if (flex.model[0]) { strlcat(name, "  ", sizeof(name)); strlcat(name, flex.model, sizeof(name)); }
-  if (textWidth(name, &FreeSansBold12pt7b) > 250) snprintf(name, sizeof(name), "%s", flex.model);
+  snprintf(name, sizeof(name), "%s", k4.nickname[0] ? k4.nickname : "Elecraft K4");
+  if (k4.model[0]) { strlcat(name, "  ", sizeof(name)); strlcat(name, k4.model, sizeof(name)); }
+  if (textWidth(name, &FreeSansBold12pt7b) > 250) snprintf(name, sizeof(name), "%s", k4.model);
   textC(name, CX, 92, &FreeSansBold12pt7b, TEXT);
 
   struct Row { const char* label; char value[16]; uint16_t col; };
@@ -471,12 +475,12 @@ static void drawHealth() {
     else snprintf(rows[n].value, sizeof(rows[n].value), fmt, v);
     n++;
   };
-  add("Supply", isnan(flex.supplyV) ? MUTED : voltCol(flex.supplyV), "%.2f V", flex.supplyV);
+  add("Supply", isnan(k4.supplyV) ? MUTED : voltCol(k4.supplyV), "%.2f V", k4.supplyV);
   if (!isnan(txLowV)) add("TX low", voltCol(txLowV), "%.2f V", txLowV);
-  if (!isnan(flex.paAmps)) add("PA current", TEXT, "%.1f A", flex.paAmps);
-  add("PA temp", isnan(flex.paTempC) ? MUTED : tempCol(flex.paTempC), "%.0f C", flex.paTempC);
-  if (!isnan(flex.fetTempC)) add("PA FETs", tempCol(flex.fetTempC), "%.0f C", flex.fetTempC);
-  add("Fan", TEXT, "%.0f rpm", flex.fanRpm);
+  if (!isnan(k4.paAmps)) add("PA current", TEXT, "%.1f A", k4.paAmps);
+  add("PA temp", isnan(k4.paTempC) ? MUTED : tempCol(k4.paTempC), "%.0f C", k4.paTempC);
+  if (!isnan(k4.fetTempC)) add("PA FETs", tempCol(k4.fetTempC), "%.0f C", k4.fetTempC);
+  add("Fan", TEXT, "%.0f rpm", k4.fanRpm);
 
   // Spread the rows between y = 130 and 270
   int dy = n > 1 ? min(34, 140 / (n - 1)) : 0;
@@ -486,12 +490,12 @@ static void drawHealth() {
     text(rows[i].value, CX + ROW_HALF - textWidth(rows[i].value, &FreeSansBold12pt7b), y, &FreeSansBold12pt7b, rows[i].col);
   }
 
-  if (flex.paStatus > 0) {
-    char b[16]; snprintf(b, sizeof(b), "PA FAULT %X", (unsigned)(uint16_t)flex.paStatus);   // fault bits are 16-bit
+  if (k4.paStatus > 0) {
+    char b[16]; snprintf(b, sizeof(b), "PA FAULT %X", (unsigned)(uint16_t)k4.paStatus);   // fault bits are 16-bit
     badge(CX, 306, b, WARN);
-  } else if (flex.paStatus == 0) badge(CX, 306, "PA OK", OK_COL);
-  else badge(CX, 306, flex.state == FLEX_TX ? "TX" : (flex.state == FLEX_RX ? "RX" : "STBY"),
-             flex.state == FLEX_TX ? TX_COL : (flex.state == FLEX_RX ? RX_COL : PWR_COL));
+  } else if (k4.paStatus == 0) badge(CX, 306, "PA OK", OK_COL);
+  else badge(CX, 306, k4.state == K4_TX ? "TX" : (k4.state == K4_RX ? "RX" : "STBY"),
+             k4.state == K4_TX ? TX_COL : (k4.state == K4_RX ? RX_COL : PWR_COL));
   dots(SCREEN_HEALTH);
 }
 
@@ -531,11 +535,11 @@ static void drawSetup(const UiStatus& st) {
   textC("or  sliceoled.local", CX, 200, &FreeSans12pt7b, MUTED);
 
   hline(220, 110, DIM);
-  const char* rip = flexRadioIp();
+  const char* rip = k4RadioIp();
   if (rip && rip[0]) {
     char buf[48];
-    snprintf(buf, sizeof(buf), "%s", flex.nickname[0] ? flex.nickname : "radio");
-    if (flex.model[0]) { strlcat(buf, "  ", sizeof(buf)); strlcat(buf, flex.model, sizeof(buf)); }
+    snprintf(buf, sizeof(buf), "%s", k4.nickname[0] ? k4.nickname : "radio");
+    if (k4.model[0]) { strlcat(buf, "  ", sizeof(buf)); strlcat(buf, k4.model, sizeof(buf)); }
     textC(buf, CX, 248, &FreeSansBold12pt7b, TEXT);
     textC(rip, CX, 272, &FreeSans9pt7b, MUTED);
   } else {
@@ -600,7 +604,7 @@ void uiDraw(int screen, const UiStatus& st) {
     case SCREEN_HEALTH:  drawHealth();    break;
     case SCREEN_SETUP:   drawSetup(st);   break;
     default:
-      if (vfoActive() && flex.state == FLEX_RX && flex.haveSlice) drawVfo();
+      if (vfoActive() && k4.state == K4_RX && k4.haveSlice) drawVfo();
       else {
         drawRadio(st);
         if (vfoActive()) ring(CX, CY, 177, 4, VFO_COL);   // transmitting: still in VFO mode, knob ignored

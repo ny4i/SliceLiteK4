@@ -3,3 +3,6 @@ build/
 *.bin
 .vscode/
 !docs/firmware/*.bin
+simulator/*.exe
+simulator/k4_client
+simulator/test_k4_protocol

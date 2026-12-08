@@ -1,5 +1,5 @@
 #include "Setup.h"
-#include "Flex.h"
+#include "K4.h"
 #include "config.h"
 #include <WiFi.h>
 #include <WebServer.h>
@@ -131,9 +131,9 @@ static void applySaved() {
   prefs.begin("sliceoled", true);
   String ip = prefs.getString("ip", "");
   prefs.end();
-  if (ip.length())                { flexSetRadio(ip.c_str()); source = "saved"; }
-  else if (defaultRadio.length()) { flexSetRadio(defaultRadio.c_str()); source = "default"; }
-  else                            { flexSetRadio(""); source = "none"; }
+  if (ip.length())                { k4SetRadio(ip.c_str()); source = "saved"; }
+  else if (defaultRadio.length()) { k4SetRadio(defaultRadio.c_str()); source = "default"; }
+  else                            { k4SetRadio(""); source = "none"; }
 }
 
 void setupLoadRadio(const char* defaultIp) {
@@ -156,30 +156,30 @@ static void jsonKV(String& out, const char* k, const char* v, bool comma = true)
   jsonStr(out, k); out += ':'; jsonStr(out, v); if (comma) out += ',';
 }
 
-static const char* stateText(FlexState s) {
+static const char* stateText(K4State s) {
   switch (s) {
-    case FLEX_NO_WIFI:  return "No Wi-Fi";
-    case FLEX_CHECKING: return "Looking for the radio";
-    case FLEX_OFF:      return "Radio off (no reply to ping)";
-    case FLEX_NO_API:   return "Radio answers ping, API not ready";
-    case FLEX_STANDBY:  return "Connected - standby, no operator";
-    case FLEX_RX:       return "Connected - receiving";
-    case FLEX_TX:       return "Connected - transmitting";
-    case FLEX_NO_RADIO: return "No radio chosen";
+    case K4_NO_WIFI:  return "No Wi-Fi";
+    case K4_CHECKING: return "Looking for the radio";
+    case K4_OFF:      return "K4 CAT port unavailable";
+    case K4_NO_API:   return "Connected - waiting for K4 status";
+    case K4_STANDBY:  return "Connected - standby";
+    case K4_RX:       return "Connected - receiving";
+    case K4_TX:       return "Connected - transmitting";
+    case K4_NO_RADIO: return "No radio chosen";
   }
   return "";
 }
 
 // ---- handlers ----
 static void sendStatus() {
-  if (flexRadioAutoPicked()) source = "auto";
+  if (k4RadioAutoPicked()) source = "auto";
   String j = "{";
-  jsonKV(j, "ip", flexRadioIp());
+  jsonKV(j, "ip", k4RadioIp());
   jsonKV(j, "source", source.c_str());
   jsonKV(j, "defaultIp", defaultRadio.c_str());
-  jsonKV(j, "state", stateText(flex.state));
-  jsonKV(j, "model", flex.model);
-  jsonKV(j, "nickname", flex.nickname);
+  jsonKV(j, "state", stateText(k4.state));
+  jsonKV(j, "model", k4.model);
+  jsonKV(j, "nickname", k4.nickname);
   jsonKV(j, "display", WiFi.localIP().toString().c_str());
   jsonKV(j, "wifiSsid", wifiSsid.c_str());
   jsonKV(j, "wifiSource", wifiSource.c_str());
@@ -189,25 +189,25 @@ static void sendStatus() {
   j += "\"vfoBuilt\":"; j += ENABLE_RADIO_CONTROL ? "true" : "false"; j += ',';
   j += "\"vfo\":"; j += setupRadioControl() ? "true" : "false"; j += ',';
   char num[24];
-  snprintf(num, sizeof(num), "%.1f", flex.sDbm);
+  snprintf(num, sizeof(num), "%.1f", k4.sDbm);
   j += "\"sDbm\":\""; j += num; j += "\",";
-  j += "\"meterAgeMs\":"; j += String((long)(millis() - flex.meterMillis)); j += ',';
+  j += "\"sZeroBars\":"; j += k4.sZeroBars ? "true" : "false"; j += ',';
+  j += "\"responseAgeMs\":"; j += String((long)(millis() - k4.responseMillis)); j += ',';
   auto num1 = [&](const char* k, float v, const char* fmt) {
     char b[24]; snprintf(b, sizeof(b), fmt, v);
     j += '"'; j += k; j += "\":"; j += isnan(v) ? "null" : b; j += ',';
   };
-  num1("supplyV", flex.supplyV, "%.2f");
-  num1("paTempC", flex.paTempC, "%.1f");
-  num1("paAmps", flex.paAmps, "%.1f");
-  num1("fanRpm", flex.fanRpm, "%.0f");
-  num1("compDb", flex.compDb, "%.1f");
-  j += "\"paStatus\":"; j += String(flex.paStatus); j += ',';
-  j += "\"meterPackets\":"; j += String(flexPktCount); j += ',';
-  j += "\"meterPacketsBad\":"; j += String(flexPktBad); j += ',';
+  num1("supplyV", k4.supplyV, "%.2f");
+  num1("paTempC", k4.paTempC, "%.1f");
+  num1("paAmps", k4.paAmps, "%.1f");
+  num1("fanRpm", k4.fanRpm, "%.0f");
+  num1("compDb", k4.compDb, "%.1f");
+  j += "\"paStatus\":"; j += String(k4.paStatus); j += ',';
+  j += "\"catResponses\":"; j += String(k4ResponseCount); j += ',';
   j += "\"found\":[";
-  int n = flexFoundCount();
+  int n = k4FoundCount();
   for (int i = 0; i < n; i++) {
-    const FlexFound* f = flexFound(i);
+    const K4Found* f = k4Found(i);
     if (!f) break;
     if (i) j += ',';
     j += '{';
@@ -237,7 +237,7 @@ static void setRadio() {
   prefs.begin("sliceoled", false);
   prefs.putString("ip", ip);
   prefs.end();
-  flexSetRadio(ip.c_str());
+  k4SetRadio(ip.c_str());
   source = "saved";
   server.send(200, "text/plain", "ok");
 }
@@ -341,7 +341,7 @@ input{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--lin
 .cur{border-color:var(--accent)}#msg,.msg{min-height:1.4em;color:var(--warn);margin-top:6px}
 </style></head><body><main>
 <h1>SliceOled setup</h1>
-<div class="muted">Choose which FlexRadio the display shows.</div>
+<div class="muted">Choose which Elecraft K4 the display shows.</div>
 
 <div class="card" id="apNote" hidden><b>Wi-Fi setup.</b> Choose your Wi-Fi network below. The display will
 join it and this setup network will close after a minute. Then reconnect this phone or computer to your
@@ -375,9 +375,7 @@ normal Wi-Fi and open <b>http://sliceoled.local/</b> or the address shown on the
 <span class="muted" id="vfoState">Off</span></span>
 <input type="checkbox" id="vfo" style="flex:none;min-width:0;width:22px;height:22px;accent-color:var(--accent)"></label>
 <div class="muted" style="margin-top:8px" id="vfoHelp">Off: the display only reads the radio and can't change anything on it.
-On: tap the Radio screen and the knob tunes the slice shown, like a FlexControl. Tap the frequency to stop.
-It can only tune and change which slice is active. It never transmits, and never changes power, antennas or
-any other setting. Nothing is tuned while you transmit.</div>
+K4 knob tuning is not available in this build.</div>
 <div id="vmsg" class="msg"></div></div>
 
 <h2>Radios found on this network</h2>

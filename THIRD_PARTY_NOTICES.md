@@ -10,3 +10,9 @@ These components keep their own licenses:
 - SliceOled/FreeSans*.h
   GNU FreeFont, converted by Adafruit GFX Library. GPLv3 with the font
   exception (embedding the font in a program does not make the program GPL).
+
+The K4 parser was written for this fork from the published Elecraft K4
+Programmer's Reference. The discovery format and sample replies were checked
+against the TR4W K4 implementation; no TR4W source was copied. The former
+Flex client and VFO sources remain under `reference/` as project history and
+are excluded from the Arduino build. No new display library was added.

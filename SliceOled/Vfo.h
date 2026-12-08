@@ -2,9 +2,8 @@
 #include <Arduino.h>
 #include "Touch.h"
 
-// VFO mode: the knob tunes the slice shown, like a FlexControl.
-// Tap the Radio screen to enter, tap the frequency to leave. Only when knob
-// tuning is turned on on the setup page; otherwise taps do nothing.
+// This first K4 build is read-only. These functions preserve the UI's optional
+// VFO interface; Vfo.cpp keeps it inactive until tuning is implemented.
 
 void vfoBegin();                       // load the saved step size
 bool vfoActive();

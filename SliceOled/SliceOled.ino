@@ -1,24 +1,18 @@
-// SliceOled - a round desk meter for FlexRadio 6000 / 8000 / Aurora radios,
+// SliceOled - a round desk meter for the Elecraft K4,
 // for the Waveshare ESP32-S3-Knob-Touch-LCD-1.8.
 //
 // Turn the knob to change screens:
-//   1. Radio: S-meter, slice, mode and frequency on receive; forward power,
-//      SWR and mic level on transmit; standby / powered-off messages otherwise
-//   2. Meters: bar graphs for S-meter, RF power, mic level and compression
-//   3. Radio health: supply voltage (and its lowest point on transmit), PA
-//      current and temperature, fan speed, PA fault status
+//   1. Radio: S-meter, mode and frequency on receive; forward power,
+//      SWR and ALC on transmit; connection messages otherwise
+//   2. Meters: bar graphs for S-meter, RF power, ALC and compression
+//   3. Radio health: unreported fields remain blank
 //   4. Setup: the web address for choosing the radio (shown automatically
 //      at start-up if no radio has been chosen yet)
 // When the radio starts transmitting while the Setup screen is showing, the
 // display jumps to the Radio screen; the other screens stay where they are.
 //
-// VFO mode (once "Knob tuning" is turned on on the setup page): tap the
-// Radio screen and the knob tunes the slice shown, like a FlexControl; tap
-// the frequency to go back. See Vfo.cpp.
-//
-// The radio connection is a non-GUI API client, so it never takes a SmartSDR
-// slot. It is read-only unless knob tuning is turned on; then it may only
-// tune the slice shown and make a slice active.
+// The K4 CAT connection sends only queries and per-client report settings.
+// VFO tuning is disabled in this first K4 build.
 //
 // Settings: config.h    Wi-Fi and optional radio IP: secrets.h (optional)
 // Radio choice: web page at http://sliceoled.local/ (or the display's IP):
@@ -34,9 +28,9 @@
 #else                             // no secrets.h: Wi-Fi is set from the display's setup network
 const char* WIFI_SSID = "";
 const char* WIFI_PASS = "";
-const char* FLEX_IP = "";
+const char* K4_IP = "";
 #endif
-#include "Flex.h"
+#include "K4.h"
 #include "Setup.h"
 #include "UI.h"
 #include "Touch.h"
@@ -131,8 +125,8 @@ void setup() {
 #endif
   setupLoadWifi(WIFI_SSID, WIFI_PASS);   // saved on the display, else secrets.h
   uiSplash("Connecting to Wi-Fi", setupWifiSsid());
-  setupLoadRadio(FLEX_IP);       // saved choice from the web page, else FLEX_IP
-  setupLoadOptions();            // knob tuning switch (off until turned on on the web page)
+  setupLoadRadio(K4_IP);       // saved choice from the web page, else K4_IP
+  setupLoadOptions();            // knob tuning remains disabled in this build
 
   knobBegin();
   vfoBegin();
@@ -148,12 +142,12 @@ void loop() {
   if (connected && !wasConnected) {
     Serial.printf("Wi-Fi connected, IP %s\n", WiFi.localIP().toString().c_str());
     everConnected = true;
-    flexBegin();
+    k4Begin();
     setupBegin();
     dirty = true;
   } else if (!connected && wasConnected) {
     Serial.println("Wi-Fi lost");
-    flexWifiLost();
+    k4WifiLost();
     lastWifiTry = now;            // let auto-reconnect work before nudging
     dirty = true;
   }
@@ -191,10 +185,10 @@ void loop() {
   setupLoop();
 
   // ---- Radio ----
-  FlexState before = flex.state;
-  if (flexLoop() && screen != SCREEN_SETUP) dirty = true;
-  if (flex.state != before) {
-    Serial.printf("Flex: state %d -> %d\n", before, flex.state);
+  K4State before = k4.state;
+  if (k4Loop() && screen != SCREEN_SETUP) dirty = true;
+  if (k4.state != before) {
+    Serial.printf("K4: state %d -> %d\n", before, k4.state);
     dirty = true;
   }
 
@@ -216,7 +210,7 @@ void loop() {
 
   // ---- Jump from the Setup screen to the Radio screen when transmit starts ----
   static bool wasTx = false;
-  bool isTx = flex.state == FLEX_TX;
+  bool isTx = k4.state == K4_TX;
   if (isTx && !wasTx && screen == SCREEN_SETUP) {
     screen = SCREEN_RADIO;
     dirty = true;
@@ -226,7 +220,7 @@ void loop() {
 
   // ---- First start with no radio chosen: show where to go ----
   static bool setupShown = false;
-  if (!setupShown && connected && flex.state == FLEX_NO_RADIO && now > 15000) {
+  if (!setupShown && connected && k4.state == K4_NO_RADIO && now > 15000) {
     setupShown = true;
     screen = SCREEN_SETUP;
     dirty = true;
@@ -239,14 +233,14 @@ void loop() {
   }
 
   // ---- Redraw: ~15 fps while radio meters are live, otherwise ~6 fps ----
-  bool live = (screen == SCREEN_RADIO || screen == SCREEN_METERS) && (flex.state == FLEX_RX || flex.state == FLEX_TX);
+  bool live = (screen == SCREEN_RADIO || screen == SCREEN_METERS) && (k4.state == K4_RX || k4.state == K4_TX);
   uint32_t minGap = live ? 66 : 150;
   if (live) dirty = true;         // keep the meter falling smoothly between packets
   if (dirty && (now - lastDraw >= minGap || lastDraw == 0)) {
     if (!everConnected && !setupApActive()) {
       uiSplash("Connecting to Wi-Fi", setupWifiSsid());
     } else {
-      UiStatus st{connected, connected ? WiFi.localIP().toString() : String(), flexRadioIp(),
+      UiStatus st{connected, connected ? WiFi.localIP().toString() : String(), k4RadioIp(),
                   setupApActive() ? setupApName() : "", setupWifiSsid()};
       uiDraw(screen, st);
     }
