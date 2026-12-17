@@ -51,39 +51,69 @@ To look at sample screens without installing anything, open
 `simulator/index.html` directly in a desktop browser and leave **Sample data**
 selected. Live mode requires the local server above.
 
-## Build for the Waveshare display
+## Set up the Waveshare display
 
-Install **esp32 by Espressif Systems** in Arduino IDE Boards Manager (build
-checked with 3.3.6) and **GFX Library for Arduino** by moononournation in
-Library Manager (build checked with 1.7.0). The existing
-display code uses the ESP32-S3 QSPI panel; no external wiring is required.
+Use the **Waveshare ESP32-S3-Knob-Touch-LCD-1.8** and a USB-C data cable. The
+current K4 firmware is **1.5.1-k4** and must be built from this fork's source.
+The browser installer under `docs/` still contains the older 1.3.0 FlexRadio
+firmware; it will not install this K4 version.
 
-Open `SliceOled/SliceOled.ino` and choose these **Tools** settings:
+1. Download or clone [SliceLiteK4](https://github.com/ny4i/SliceLiteK4). Install
+   **esp32 by Espressif Systems** in Arduino IDE Boards Manager (build checked
+   with 3.3.6) and **GFX Library for Arduino** by moononournation in Library
+   Manager (build checked with 1.7.0). No external wiring is required.
+2. Choose how to provide Wi-Fi details:
 
-| Setting | Value |
-|---|---|
-| Board | ESP32S3 Dev Module |
-| USB CDC On Boot | Enabled |
-| Flash Size | 16MB (128Mb) |
-| PSRAM | OPI PSRAM |
-| Partition Scheme | 16M Flash (3MB APP/9.9MB FATFS) |
+   - **Build them in:** copy `SliceOled/secrets.example.h` to
+     `SliceOled/secrets.h`. Replace `WIFI_SSID` and `WIFI_PASS` with the name
+     and password of a 2.4 GHz network. Optionally set `K4_IP` to the radio's
+     IPv4 address, or leave it empty and choose the radio later.
+   - **Set them from a phone:** leave `secrets.h` absent. After upload, the
+     display starts its own Wi-Fi setup network.
+3. Open `SliceOled/SliceOled.ino` in Arduino IDE and choose these **Tools**
+   settings:
 
-Select the board's port and upload. The board has two processors sharing USB-C.
-If upload reports an ESP32 instead of an ESP32-S3, turn the USB-C plug over,
-select the new port, and retry.
+   | Setting | Value |
+   |---|---|
+   | Board | ESP32S3 Dev Module |
+   | USB CDC On Boot | Enabled |
+   | Flash Size | 16MB (128Mb) |
+   | PSRAM | OPI PSRAM |
+   | Partition Scheme | 16M Flash (3MB APP/9.9MB FATFS) |
 
-On first boot, the display starts a `SliceOled-XXXX` setup network if Wi-Fi
-has not been saved. Join it from a phone and enter your 2.4 GHz Wi-Fi details
-on its setup page. Once connected, open **http://sliceoled.local/** or the IP
-shown on the Setup screen. The page lists K4 radios found by UDP discovery
-(`findk4` on port 9100); you can select one or enter its IPv4 address. The
-choice is saved in flash. Discovery broadcasts usually do not cross routers;
-use the IP field when the K4 is on another subnet.
+4. Select the board's serial port and upload. This board can expose a different
+   processor depending on USB-C plug orientation. If the upload tool identifies
+   a plain ESP32 instead of an **ESP32-S3**, unplug the cable at the display,
+   turn that USB-C plug over, reconnect, select the newly appearing port, and
+   upload again. The BOOT switch is normally not needed.
+5. If you did not build in Wi-Fi details, turn the knob to the Setup screen.
+   Join the open `SliceOled-XXXX` network shown there from a phone. Stay on it
+   even if the phone says it has no internet. Open **http://192.168.4.1/** in
+   the phone's browser if the setup page does not appear automatically. Choose
+   your 2.4 GHz network, enter its password, and select **Save and connect**.
+   The display shows its new IP address after joining your network. Reconnect
+   the phone to your normal Wi-Fi before opening that address.
+6. On a phone or computer that can reach the display, open
+   **http://sliceoled.local/** or the display IP shown on its Setup screen.
+   Choose a K4 found on the page, or enter its IPv4 address under **Type an IP
+   address**. The display connects to the K4's CAT port 9200. If the K4 is on
+   another subnet or VLAN, discovery may not find it; enter its IP directly
+   and make sure TCP port 9200 is reachable. The selected IP is saved in the
+   display's flash. Turn the knob to see the Radio, Meters, and Health screens.
 
-For optional built-in defaults, copy `SliceOled/secrets.example.h` to
-`SliceOled/secrets.h` and set `WIFI_SSID`, `WIFI_PASS`, and optionally `K4_IP`.
-`secrets.h` is ignored by git. **Only put Wi-Fi passwords in `secrets.h` or
-the device's setup page.** The setup page saves credentials in ESP32 flash.
+### Wi-Fi changes and recovery
+
+Wi-Fi credentials saved through the setup page take priority over values in
+`secrets.h`. To use changed built-in credentials, open the setup page and select
+**Forget Wi-Fi**; the display restarts and uses `secrets.h` if present. Without
+built-in credentials, it starts `SliceOled-XXXX` again. If the saved network
+cannot be joined after a fresh power-up, the setup network appears after about
+45 seconds. Join it, open **http://192.168.4.1/**, and enter the correct
+credentials. If `sliceoled.local` does not resolve on your network, use the IP
+shown on the display.
+
+`secrets.h` is ignored by git. **Only put Wi-Fi passwords in `secrets.h` or the
+device's setup page.** The setup page saves credentials in ESP32 flash.
 
 ## Current K4 behavior
 
