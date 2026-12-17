@@ -13,7 +13,7 @@ const colors = {
    off: "#262624", rx: "#5dcaa5", over: "#f0997b", tx: "#f09595",
    power: "#fac775", ok: "#97c459", warn: "#f09595"
 };
-const demoSample = { frequency: "14.225.000", slice: "A", mode: "USB", station: "Elecraft K4", radio: "Elecraft K4", ip: "192.168.1.142", comp: 10 };
+const demoSample = { frequency: "14.225.000", slice: "A", mode: "USB", station: "Elecraft K4", radio: "Elecraft K4", ip: "192.168.1.142", comp: 10, supplyV: 13.7, paTempC: 25, lpaTempC: 29 };
 const sample = { ...demoSample };
 const isLive = () => sourceSelect.value === "live";
 const micLabel = () => "ALC";
@@ -21,6 +21,7 @@ const micValue = () => Number.isFinite(needles.mic.peak) ? `${Math.round(needles
 let screen = 0;
 let previousState = stateSelect.value;
 let previousFrame = performance.now();
+let txLowV = NaN;
 
 class Needle {
    constructor(holdMs, snap) {
@@ -267,14 +268,18 @@ function health(state) {
    ring();
    write("radio health", 180, 58, 17, colors.muted);
    write(sample.radio, 180, 92, 23, colors.text, "bold");
+   const voltageColor = (v) => v < 12.5 || v > 14.8 ? colors.warn : v < 13 ? colors.power : colors.ok;
+   const temperatureColor = (c) => c > 70 ? colors.warn : c > 55 ? colors.power : colors.text;
    const rows = [
-      ["Supply", "--", colors.muted],
-      ["TX low", "--", colors.muted],
-      ["PA temp", "--", colors.muted],
-      ["Fan", "--", colors.muted]
+      ["Supply", Number.isFinite(sample.supplyV) ? `${sample.supplyV.toFixed(2)} V` : "--", Number.isFinite(sample.supplyV) ? voltageColor(sample.supplyV) : colors.muted]
    ];
+   if (Number.isFinite(txLowV)) rows.push(["TX low", `${txLowV.toFixed(2)} V`, voltageColor(txLowV)]);
+   rows.push(["PA temp", Number.isFinite(sample.paTempC) ? `${Math.round(sample.paTempC)} C` : "--", Number.isFinite(sample.paTempC) ? temperatureColor(sample.paTempC) : colors.muted]);
+   rows.push(["LPA temp", Number.isFinite(sample.lpaTempC) ? `${Math.round(sample.lpaTempC)} C` : "--", Number.isFinite(sample.lpaTempC) ? temperatureColor(sample.lpaTempC) : colors.muted]);
+   const spacing = Math.min(34, 140 / (rows.length - 1));
+   const startY = 130 + (140 - spacing * (rows.length - 1)) / 2;
    rows.forEach(([label, value, color], index) => {
-      const y = 145 + index * 32;
+      const y = startY + index * spacing;
       write(label, 68, y, 20, colors.muted, "normal", "left");
       write(value, 292, y, 20, color, "bold", "right");
    });
@@ -292,7 +297,7 @@ function setup(state) {
    ctx.fillRect(70, 198, 220, 1);
    write(state === "no-radio" ? "No K4 selected" : sample.radio, 180, 240, 21, state === "no-radio" ? colors.power : colors.text, "bold");
    write(isLive() && sample.ip ? `K4 IP: ${sample.ip}` : "Sample data", 180, 268, 16, colors.muted);
-   write("version 1.4.0-k4", 180, 306, 15, colors.muted);
+   write("version 1.5.1-k4", 180, 306, 15, colors.muted);
    dots(3);
 }
 
@@ -325,14 +330,20 @@ function frame(now) {
       sample.station = "Elecraft K4";
       sample.ip = liveSnapshot.ip || "";
       sample.comp = liveSnapshot.compressionDb >= 0 ? liveSnapshot.compressionDb : NaN;
+      sample.supplyV = liveSnapshot.supplyV >= 0 ? liveSnapshot.supplyV : NaN;
+      sample.paTempC = liveSnapshot.paTempC > -200 ? liveSnapshot.paTempC : NaN;
+      sample.lpaTempC = liveSnapshot.lpaTempC > -200 ? liveSnapshot.lpaTempC : NaN;
    } else if (!isLive()) {
       Object.assign(sample, demoSample);
    }
    if (state !== previousState) {
+      if (state === "tx") txLowV = NaN;
       needles.signal.clear();
       needles.power.clear();
       previousState = state;
    }
+   if (state === "tx" && Number.isFinite(sample.supplyV)) txLowV = Number.isFinite(txLowV) ? Math.min(txLowV, sample.supplyV) : sample.supplyV;
+   if (!["rx", "tx", "standby"].includes(state)) txLowV = NaN;
    const readings = isLive() ? {
       signal: liveSnapshot?.signalDbm > -200 ? liveSnapshot.signalDbm : NaN,
       power: liveSnapshot?.forwardWatts >= 0 ? liveSnapshot.forwardWatts : NaN,

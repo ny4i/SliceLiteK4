@@ -42,6 +42,9 @@ namespace {
       k4.swr = value.haveTxMeters ? value.swr : NAN;
       k4.alcBars = value.haveTxMeters ? value.alcBars : NAN;
       k4.compDb = value.haveTxMeters ? value.compressionDb : NAN;
+      k4.supplyV = value.supplyV;
+      k4.paTempC = value.paTempC;
+      k4.lpaTempC = value.lpaTempC;
       setState(value.haveFrequency ? (value.transmitting ? K4_TX : K4_RX) : K4_NO_API);
    }
 
@@ -94,6 +97,7 @@ namespace {
       k4.haveSlice = false;
       k4.sZeroBars = false;
       k4.sDbm = k4.fwdW = k4.swr = k4.alcBars = k4.compDb = NAN;
+      k4.supplyV = k4.paTempC = k4.lpaTempC = NAN;
       setState(WiFi.status() != WL_CONNECTED ? K4_NO_WIFI : (radioIp[0] ? K4_OFF : K4_NO_RADIO));
    }
 }

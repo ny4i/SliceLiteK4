@@ -18,7 +18,8 @@ is inert in this read-only build.
 
 The decoder tracks VFO A, VFO B, split state and transmit state. It selects
 the displayed frequency from the active receive or transmit VFO.
-It also reads both `SMH$` and `SM$`. A captured `SMH$+000` with `SM$00`
+It reads the main receiver's `SMH` dBm and `SM` bar reports. The `$` variants
+belong to the sub receiver and are ignored. A main `SMH+000` with `SM0000`
 is treated as zero S-meter bars, avoiding a false S9+73 display. The internal
 S0 arc position uses a proxy dBm value; the visible label says `0 bars`.
 
@@ -33,8 +34,13 @@ sends complete frames to the Waveshare QSPI panel. `Knob.cpp` decodes the
 encoder and `Touch.cpp` handles touch. The original Flex client and VFO code
 are under `reference/` outside the Arduino sketch build.
 
-Health values remain `NAN` until validated K4 commands supply them. The UI
-renders `--`. The K4's TX report supplies ALC bars and compression, not mic dB.
+`RDY;` enables asynchronous `SIFP` and `SIRF` reports on the CAT connection.
+The decoder reads `VS` supply voltage, `PT` PA temperature, and `LT` LPA
+temperature into `K4Info`; absent readings stay `NAN` and the Health screen
+renders `--`. The Health screen also tracks the lowest supply voltage during
+the last transmission. These observed K4 report fields are not fully documented
+in the D12 Programmer's Reference. The K4's TX report supplies ALC bars and
+compression, not mic dB.
 K4/0 and QRP watt scaling still need validation on a physical radio.
 
 ## Desktop path

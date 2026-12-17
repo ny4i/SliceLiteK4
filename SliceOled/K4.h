@@ -44,8 +44,7 @@ struct K4Info {
    float supplyV = NAN;
    float paAmps = NAN;
    float paTempC = NAN;
-   float fetTempC = NAN;
-   float fanRpm = NAN;
+   float lpaTempC = NAN;
    int paStatus = -1;
    uint32_t responseMillis = 0;
 };

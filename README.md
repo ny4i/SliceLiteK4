@@ -7,9 +7,8 @@ not tune the radio.
 
 The screen shows frequency, mode and S-meter on receive; forward power, SWR,
 ALC and compression on transmit. ALC is the K4's reported meter value, not a
-microphone level in dB. The K4 command set used here does not provide the
-supply, PA temperature and fan values needed for the Health screen, so those
-fields show `--` until supported commands are identified and implemented.
+microphone level in dB. The Health screen shows K4 supply voltage, PA
+temperature and LPA temperature. Unavailable readings show `--`.
 
 The original display has a 360×360 IPS LCD. Its `Canvas16` buffer in PSRAM
 is sent to the panel after each frame to avoid flicker. The existing Waveshare
@@ -90,7 +89,8 @@ the device's setup page.** The setup page saves credentials in ESP32 flash.
 
 The K4 CAT connection is on TCP port 9200. The client requests frequency,
 mode, transmit status and high-resolution S-meter readings, enables K4 TX
-meter reports, and sends `PING;` once per second to keep the session alive.
+meter reports, enables asynchronous supply and temperature reports with `RDY;`,
+and sends `PING;` once per second to keep the session alive.
 The CAT commands that enable reports affect this client session; no tune,
 transmit, power, or antenna commands are sent.
 
@@ -98,12 +98,14 @@ The firmware shows S-meter dBm with a one-second peak hold, frequency in MHz,
 forward watts, SWR, ALC bars and compression. In split operation it displays
 the selected TX VFO frequency while transmitting. The K4 has no FlexRadio
 slice or SmartSDR station concept; the display labels the active VFO `A` or
-`B`. The Health screen currently has no live values. K4/0 and QRP power scaling,
+`B`. The Health screen reads supply voltage, PA temperature, and LPA temperature
+from `SIFP` and `SIRF` reports. K4/0 and QRP power scaling,
 and the assumed 42-bar ALC full scale, need validation with TX responses.
 
-One live K4 returned `SMH$+000` while its standard S-meter response was
-`SM$00` (zero bars). The decoder now shows **S0 / 0 bars** for that pair
-instead of misreporting S9+73 or inventing a dBm measurement. If `SMH$` is
+The main receiver reports `SMH` dBm and `SM` bars. The `$` variants report
+the sub receiver and are not used for this display. When the main receiver
+reports `SMH+000` with zero bars, the decoder shows **S0 / 0 bars** instead
+of misreporting S9+73 or inventing a dBm measurement. If `SMH` is
 unusable while bars are nonzero, it leaves
 the numeric S reading unavailable until a valid high-resolution reply arrives.
 

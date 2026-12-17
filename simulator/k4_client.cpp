@@ -1,6 +1,7 @@
 #include "../SliceOled/K4Protocol.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -31,14 +32,18 @@ static double secondsSince(const std::chrono::steady_clock::time_point& start) {
 static void publish(const char* state, const K4Reading& reading) {
    std::printf("{\"state\":\"%s\",\"frequencyMHz\":%.6f,\"vfo\":\"%c\",\"mode\":\"%s\","
                "\"signalDbm\":%.1f,\"signalZeroBars\":%s,\"forwardWatts\":%.1f,\"swr\":%.2f,"
-               "\"alcBars\":%.1f,\"compressionDb\":%.1f}\n",
+               "\"alcBars\":%.1f,\"compressionDb\":%.1f,\"supplyV\":%.2f,"
+               "\"paTempC\":%.1f,\"lpaTempC\":%.1f}\n",
                state, reading.frequencyMHz, reading.vfoLetter, reading.mode,
                reading.haveSignal ? reading.signalDbm : -999.0f,
                reading.signalZeroBars ? "true" : "false",
                reading.haveTxMeters ? reading.forwardWatts : -1.0f,
                reading.haveTxMeters ? reading.swr : -1.0f,
                reading.haveTxMeters ? reading.alcBars : -1.0f,
-               reading.haveTxMeters ? reading.compressionDb : -1.0f);
+               reading.haveTxMeters ? reading.compressionDb : -1.0f,
+               std::isfinite(reading.supplyV) ? reading.supplyV : -999.0f,
+               std::isfinite(reading.paTempC) ? reading.paTempC : -999.0f,
+               std::isfinite(reading.lpaTempC) ? reading.lpaTempC : -999.0f);
    std::fflush(stdout);
 }
 
@@ -149,7 +154,7 @@ int main(int argc, char** argv) {
          continue;
       }
       protocol.reset();
-      // AI4 and TM1 enable reports for this client. Polling covers lost updates.
+      // RDY enables the K4's supply and temperature reports for this client.
       const char* initial = K4Protocol::startupCommands();
       if (!sendCommands(socket, initial)) {
          closeSocket(socket);

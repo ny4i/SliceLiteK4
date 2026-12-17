@@ -1,7 +1,7 @@
 #include "K4Protocol.h"
 
 #include <ctype.h>
-#include <math.h>
+#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +52,28 @@ namespace {
    bool sameAddress(const char* left, const char* right) {
       return left && right && strcmp(left, right) == 0;
    }
+
+   bool readFloatField(const char* fields, size_t length, const char* key, float& value) {
+      const size_t keyLength = strlen(key);
+      const char* end = fields + length;
+      for (const char* token = fields; token < end;) {
+         const char* comma = static_cast<const char*>(memchr(token, ',', end - token));
+         const char* tokenEnd = comma ? comma : end;
+         if (tokenEnd - token > static_cast<ptrdiff_t>(keyLength + 1) &&
+             strncmp(token, key, keyLength) == 0 && token[keyLength] == ':') {
+            const char* number = token + keyLength + 1;
+            char* parsedEnd = nullptr;
+            const float parsed = strtof(number, &parsedEnd);
+            if (parsedEnd != number && parsedEnd == tokenEnd && std::isfinite(parsed)) {
+               value = parsed;
+               return true;
+            }
+            return false;
+         }
+         token = comma ? comma + 1 : end;
+      }
+      return false;
+   }
 }
 
 K4Protocol::K4Protocol() {
@@ -65,6 +87,9 @@ void K4Protocol::reset() {
    current.swr = NAN;
    current.alcBars = NAN;
    current.compressionDb = NAN;
+   current.supplyV = NAN;
+   current.paTempC = NAN;
+   current.lpaTempC = NAN;
    dataMode = '0';
    modeCode = '0';
    frequencyA = frequencyB = 0;
@@ -85,11 +110,11 @@ void K4Protocol::selectFrequency() {
 }
 
 const char* K4Protocol::startupCommands() {
-   return "K41;AI4;SMH1;TM1;FA;FB;FT;MD;DT;IF;TQ;SMH$;SM$;";
+   return "RDY;K41;AI4;SMH1;TM1;FA;FB;FT;MD;DT;IF;TQ;SMH;SM;";
 }
 
 const char* K4Protocol::pollCommands() {
-   return "TQ;SMH$;SM$;";
+   return "TQ;SMH;SM;";
 }
 
 const char* K4Protocol::keepaliveCommand() {
@@ -133,12 +158,21 @@ bool K4Protocol::accept(const char* response) {
       return false;
    }
 
-   if (bodyLength == 8 && strncmp(response, "SMH$", 4) == 0) {
-      const char* value = response + 4;
+   if (bodyLength >= 4 && strncmp(response, "SIFP", 4) == 0) {
+      return readFloatField(response + 4, bodyLength - 4, "VS", current.supplyV);
+   }
+   if (bodyLength >= 4 && strncmp(response, "SIRF", 4) == 0) {
+      const bool havePa = readFloatField(response + 4, bodyLength - 4, "PT", current.paTempC);
+      const bool haveLpa = readFloatField(response + 4, bodyLength - 4, "LT", current.lpaTempC);
+      return havePa || haveLpa;
+   }
+
+   if (bodyLength == 7 && strncmp(response, "SMH", 3) == 0) {
+      const char* value = response + 3;
       if ((value[0] != '+' && value[0] != '-') || !digits(value + 1, 3)) {
          return false;
       }
-      // This K4 returns +000 while SM$ reports zero bars. +000 is not a
+      // +000 while SM reports zero bars is not a
       // usable dBm reading in that case; retain the verified zero-bar state.
       if (strncmp(value, "+000", 4) == 0) {
          current.haveSignal = signalBars == 0;
@@ -151,9 +185,9 @@ bool K4Protocol::accept(const char* response) {
       }
       return true;
    }
-   if (bodyLength == 5 && strncmp(response, "SM$", 3) == 0 &&
-       digits(response + 3, 2)) {
-      const int bars = (response[3] - '0') * 10 + response[4] - '0';
+   if (bodyLength >= 4 && bodyLength <= 6 && strncmp(response, "SM", 2) == 0 &&
+       digits(response + 2, bodyLength - 2)) {
+      const int bars = atoi(response + 2);
       if (bars > 42) {
          return false;
       }

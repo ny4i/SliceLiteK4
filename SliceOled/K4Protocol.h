@@ -17,6 +17,9 @@ struct K4Reading {
    float swr;
    float alcBars;
    float compressionDb;
+   float supplyV;
+   float paTempC;
+   float lpaTempC;
    char vfoLetter;
    char mode[12];
 };

@@ -48,6 +48,11 @@ static void collectScan(int n) {
   for (int i = 0; i < n && shown < 25; i++) {
     String name = WiFi.SSID(i);
     if (!name.length()) continue;
+    if (name == wifiSsid) {
+      Serial.printf("Wi-Fi target scan: auth=%d rssi=%d channel=%ld bssid=%s\n",
+                    (int)WiFi.encryptionType(i), WiFi.RSSI(i), (long)WiFi.channel(i),
+                    WiFi.BSSIDstr(i).c_str());
+    }
     bool dup = false;                               // same name seen with a stronger signal
     for (int k = 0; k < n; k++)
       if (k != i && WiFi.SSID(k) == name && (WiFi.RSSI(k) > WiFi.RSSI(i) || (WiFi.RSSI(k) == WiFi.RSSI(i) && k < i))) { dup = true; break; }
@@ -200,7 +205,7 @@ static void sendStatus() {
   num1("supplyV", k4.supplyV, "%.2f");
   num1("paTempC", k4.paTempC, "%.1f");
   num1("paAmps", k4.paAmps, "%.1f");
-  num1("fanRpm", k4.fanRpm, "%.0f");
+  num1("lpaTempC", k4.lpaTempC, "%.1f");
   num1("compDb", k4.compDb, "%.1f");
   j += "\"paStatus\":"; j += String(k4.paStatus); j += ',';
   j += "\"catResponses\":"; j += String(k4ResponseCount); j += ',';

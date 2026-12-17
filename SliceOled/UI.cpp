@@ -438,7 +438,7 @@ static void drawMeters() {
   dots(SCREEN_METERS);
 }
 
-// ---- screen 3: radio health - supply, PA, fan ----
+// ---- screen 3: radio health - supply, PA, LPA ----
 static float txLowV = NAN;        // lowest supply voltage during the last transmission
 static bool healthWasTx = false;
 
@@ -467,9 +467,9 @@ static void drawHealth() {
   textC(name, CX, 92, &FreeSansBold12pt7b, TEXT);
 
   struct Row { const char* label; char value[16]; uint16_t col; };
-  Row rows[6]; int n = 0;
+  Row rows[5]; int n = 0;
   auto add = [&](const char* label, uint16_t col, const char* fmt, float v) {
-    if (n >= 6) return;
+    if (n >= 5) return;
     rows[n].label = label; rows[n].col = col;
     if (isnan(v)) { strlcpy(rows[n].value, "--", sizeof(rows[n].value)); rows[n].col = MUTED; }
     else snprintf(rows[n].value, sizeof(rows[n].value), fmt, v);
@@ -479,8 +479,7 @@ static void drawHealth() {
   if (!isnan(txLowV)) add("TX low", voltCol(txLowV), "%.2f V", txLowV);
   if (!isnan(k4.paAmps)) add("PA current", TEXT, "%.1f A", k4.paAmps);
   add("PA temp", isnan(k4.paTempC) ? MUTED : tempCol(k4.paTempC), "%.0f C", k4.paTempC);
-  if (!isnan(k4.fetTempC)) add("PA FETs", tempCol(k4.fetTempC), "%.0f C", k4.fetTempC);
-  add("Fan", TEXT, "%.0f rpm", k4.fanRpm);
+  add("LPA temp", isnan(k4.lpaTempC) ? MUTED : tempCol(k4.lpaTempC), "%.0f C", k4.lpaTempC);
 
   // Spread the rows between y = 130 and 270
   int dy = n > 1 ? min(34, 140 / (n - 1)) : 0;
