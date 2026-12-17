@@ -56,9 +56,16 @@ selected. Live mode requires the local server above.
 ## Set up the Waveshare display
 
 Use the **Waveshare ESP32-S3-Knob-Touch-LCD-1.8** and a USB-C data cable. The
-current K4 firmware is **1.5.2-k4** and must be built from this fork's source.
-The browser installer under `docs/` still contains the older 1.3.0 FlexRadio
-firmware; it will not install this K4 version.
+current K4 firmware is **1.5.2-k4**. Open the
+[browser installer](https://ny4i.github.io/SliceLiteK4/) in Chrome or Edge on
+a computer, connect the display, and select its ESP32-S3 serial port. The
+installer image has no built-in Wi-Fi credentials. On a first install, choose
+to erase old settings; on an update, keep settings to retain saved Wi-Fi and
+the K4 IP. After flashing, continue with the Wi-Fi and K4 setup in steps 5–6
+below. If the installer cannot see the ESP32-S3, try the USB-C orientation
+described in step 4.
+
+To build and upload from source instead:
 
 1. Download or clone [SliceLiteK4](https://github.com/ny4i/SliceLiteK4). Install
    **esp32 by Espressif Systems** in Arduino IDE Boards Manager (build checked

@@ -1,328 +1,105 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SliceOled</title>
-<meta name="description" content="A round desk S-meter, power, SWR, mic, compression and radio health display for FlexRadio, on the Waveshare ESP32-S3 Knob. Read-only unless you turn on knob tuning; uses no SmartSDR slot.">
-<meta property="og:title" content="SliceOled: a round desk meter for FlexRadio">
-<meta property="og:description" content="S-meter on receive; power, SWR and mic on transmit; bar meters and radio health. Waveshare ESP32-S3 Knob 1.8, Arduino, MIT.">
-<meta property="og:image" content="https://va3mw.github.io/SliceOled/screen-rx.png">
-<style>
-  :root {
-    --bg: #fbfaf7; --surface: #ffffff; --text: #1f1e1b; --muted: #5f5e5a;
-    --border: #e4e2db; --accent: #0f6e56; --accent-bg: #e1f5ee; --code: #f1efe8;
-    --warn-bg: #faeeda; --warn: #633806;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #141413; --surface: #1d1d1b; --text: #f1efe8; --muted: #b4b2a9;
-      --border: #333331; --accent: #5dcaa5; --accent-bg: #0e2c24; --code: #262624;
-      --warn-bg: #3a2a10; --warn: #fac775;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 17px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 860px; margin: 0 auto; padding: 0 20px 64px; }
-  a { color: var(--accent); }
-  h1 { font-size: 40px; line-height: 1.15; margin: 0 0 12px; font-weight: 700; }
-  h2 { font-size: 26px; margin: 56px 0 12px; font-weight: 650; }
-  h3 { font-size: 19px; margin: 28px 0 6px; font-weight: 650; }
-  p { margin: 0 0 14px; }
-  .muted { color: var(--muted); }
-  code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.9em;
-         background: var(--code); padding: 1px 5px; border-radius: 4px; }
-  pre { background: var(--code); padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: 14.5px; line-height: 1.5; }
-  pre code { background: none; padding: 0; }
-  .hero { display: grid; grid-template-columns: 1fr 320px; gap: 40px; align-items: center; padding: 56px 0 8px; }
-  @media (max-width: 720px) { .hero { grid-template-columns: 1fr; } .hero img { max-width: 300px; margin: 0 auto; } h1 { font-size: 32px; } }
-  .hero img, .shot img { width: 100%; height: auto; display: block; }
-  .tags { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 22px; }
-  .tag { background: var(--accent-bg); color: var(--accent); font-size: 14px; padding: 3px 11px; border-radius: 999px; }
-  .btns { display: flex; gap: 12px; flex-wrap: wrap; }
-  .btn { display: inline-block; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px; }
-  .btn.primary { background: var(--accent); color: var(--bg); }
-  .btn.secondary { border: 1px solid var(--border); color: var(--text); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
-  .card h3 { margin-top: 0; }
-  .card p { margin: 0; color: var(--muted); font-size: 15.5px; }
-  .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; margin-top: 8px; }
-  .shot { margin: 0; }
-  .shot figcaption { text-align: center; font-size: 15px; color: var(--muted); margin-top: 6px; }
-  ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; }
-  ol.steps > li { counter-increment: s; position: relative; padding: 0 0 18px 48px; }
-  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 32px; height: 32px;
-    border-radius: 50%; background: var(--accent-bg); color: var(--accent); font-weight: 700;
-    display: flex; align-items: center; justify-content: center; font-size: 15px; }
-  ol.steps strong { display: block; }
-  table { border-collapse: collapse; width: 100%; font-size: 15.5px; margin: 8px 0 16px; }
-  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; }
-  .note { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 12px 16px; margin: 12px 0 18px; }
-  .note strong { color: var(--warn); }
-  .copy { position: relative; }
-  .copy button { position: absolute; top: 8px; right: 8px; font: inherit; font-size: 13px; padding: 4px 10px;
-    border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
-  esp-web-install-button button { font: inherit; font-weight: 600; font-size: 17px; padding: 12px 22px; border: 0;
-    border-radius: 8px; background: var(--accent); color: var(--bg); cursor: pointer; }
-  .install { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin: 14px 0 18px; }
-  footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 14.5px; color: var(--muted); }
-</style>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+   <meta name="description" content="Install SliceLiteK4 on the Waveshare ESP32-S3 Knob Touch LCD from your browser.">
+   <title>Install SliceLiteK4</title>
+   <style>
+      :root {
+         color-scheme: dark;
+         --background: #101617;
+         --surface: #1b2628;
+         --border: #35494b;
+         --text: #f1f5f1;
+         --muted: #bfd0ce;
+         --accent: #80e0b5;
+      }
+      * { box-sizing: border-box; }
+      body {
+         margin: 0;
+         background: var(--background);
+         color: var(--text);
+         font: 17px/1.55 system-ui, sans-serif;
+      }
+      main { max-width: 780px; margin: auto; padding: 36px 20px 72px; }
+      h1 { font-size: clamp(2.2rem, 7vw, 3.7rem); line-height: 1.08; margin: 12px 0 18px; }
+      h2 { font-size: 1.35rem; margin: 0 0 16px; }
+      p { margin: 0 0 18px; }
+      a { color: var(--accent); }
+      code { color: var(--accent); overflow-wrap: anywhere; }
+      .eyebrow { color: var(--accent); font-size: .9rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+      .lead { color: var(--muted); font-size: 1.15rem; max-width: 650px; }
+      .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 26px; margin: 28px 0; }
+      .muted { color: var(--muted); }
+      .steps { padding-left: 1.5em; margin: 0; }
+      .steps li { padding-left: .3em; margin: 0 0 18px; }
+      .steps li:last-child { margin-bottom: 0; }
+      .steps strong { display: block; color: var(--text); }
+      .install-button {
+         border: 0;
+         border-radius: 10px;
+         padding: 14px 22px;
+         background: var(--accent);
+         color: #10221d;
+         cursor: pointer;
+         font: inherit;
+         font-weight: 700;
+      }
+      .install-button:hover { filter: brightness(1.1); }
+      esp-web-install-button { display: block; margin: 18px 0 10px; }
+      .small { font-size: .9rem; }
+      footer { border-top: 1px solid var(--border); margin-top: 34px; padding-top: 24px; color: var(--muted); }
+      @media (max-width: 520px) {
+         main { padding: 28px 16px 56px; }
+         .card { padding: 20px; }
+      }
+   </style>
 </head>
 <body>
-<main>
+   <main>
+      <div class="eyebrow">Elecraft K4 desk display</div>
+      <h1>Install SliceLiteK4</h1>
+      <p class="lead">Flash the Waveshare ESP32-S3-Knob-Touch-LCD-1.8 from your browser, then connect it to Wi-Fi and choose your K4. No Arduino installation is needed.</p>
 
-<section class="hero">
-  <div>
-    <h1>SliceOled</h1>
-    <p class="muted">A round desk meter for your FlexRadio. It shows the S-meter of the slice you're on when you
-      receive, and forward power, SWR and mic level when you transmit. Plug it into USB power beside the radio and it
-      follows whatever the radio is doing.</p>
-    <div class="tags">
-      <span class="tag">FLEX-6000 · 8000 · Aurora</span>
-      <span class="tag">Waveshare ESP32-S3 Knob 1.8</span>
-      <span class="tag">360 × 360 round</span>
-      <span class="tag">Arduino</span>
-      <span class="tag">MIT</span>
-    </div>
-    <div class="btns">
-      <a class="btn primary" href="#install">Install in your browser</a>
-      <a class="btn secondary" href="#build">Build from source</a>
-      <a class="btn secondary" href="https://github.com/va3mw/SliceOled">View on GitHub</a>
-    </div>
-  </div>
-  <img src="screen-rx.png" alt="SliceOled receiving: S-meter at S9+12 on slice A, USB, 14.225 MHz">
-</section>
+      <section class="card" aria-labelledby="install-title">
+         <h2 id="install-title">Install firmware</h2>
+         <p>Use Chrome or Edge on a computer with a USB-C <strong>data</strong> cable. Connect the display and select its ESP32-S3 serial port when prompted.</p>
+         <esp-web-install-button manifest="firmware/manifest.json">
+            <button class="install-button" slot="activate" type="button">Install on the display</button>
+            <span slot="unsupported">This browser cannot access USB serial devices. Open this page in Chrome or Edge on a computer.</span>
+            <span slot="not-allowed">The installer requires an HTTPS page.</span>
+         </esp-web-install-button>
+         <p class="small muted">Firmware <span id="firmware-version">loading…</span>. A first install can erase old settings. For an update, keep settings to retain saved Wi-Fi and the radio IP.</p>
+      </section>
 
-<h2>What you see</h2>
-<p class="muted">Turn the knob to step through four screens: Radio, Meters, Radio health and Setup. If you key up while on Setup, it jumps to the Radio screen by itself.</p>
-<div class="shots">
-  <figure class="shot"><img src="screen-rx.png" alt="Receive screen: S9+12, -61 dBm, slice A USB, 14.225.000"><figcaption>Receive</figcaption></figure>
-  <figure class="shot"><img src="screen-tx.png" alt="Transmit screen: 86 W, SWR 1.32, mic -6 dB, 14.225.000"><figcaption>Transmit</figcaption></figure>
-  <figure class="shot"><img src="screen-meters.png" alt="Meters screen on transmit: RF power 92 W, mic -5 dB, compression 10 dB"><figcaption>Meters</figcaption></figure>
-  <figure class="shot"><img src="screen-health.png" alt="Radio health screen: supply 13.95 V, TX low 13.41 V, PA 34 C, fan 1050 rpm"><figcaption>Radio health</figcaption></figure>
-  <figure class="shot"><img src="screen-setup.png" alt="Setup screen: the display's IP address 192.168.1.142 and the chosen radio"><figcaption>Setup</figcaption></figure>
-  <figure class="shot"><img src="screen-vfo.png" alt="VFO mode: cyan ring, slice A USB 14.225.300, VFO badge, buttons 100 Hz, SLICE and EXIT"><figcaption>VFO mode (optional)</figcaption></figure>
-</div>
+      <section class="card" aria-labelledby="setup-title">
+         <h2 id="setup-title">Finish setup on your phone</h2>
+         <ol class="steps">
+            <li><strong>Join the display's Wi-Fi.</strong> After a fresh install, turn the knob to the Setup screen and join the open <code>SliceOled-XXXX</code> network it shows. Stay connected if your phone warns that this network has no internet.</li>
+            <li><strong>Enter your home Wi-Fi details.</strong> Open <code>http://192.168.4.1/</code> if the setup page does not open automatically. Choose a 2.4 GHz network, enter its password, and tap <em>Save and connect</em>.</li>
+            <li><strong>Choose your K4.</strong> Put your phone back on its normal Wi-Fi. Open <code>http://sliceoled.local/</code> or the display IP shown on its Setup screen. Select a discovered K4, or enter the K4's IP address if it is on another subnet.</li>
+         </ol>
+      </section>
 
-<div class="cards" style="margin-top:22px">
-  <div class="card"><h3>Receive</h3><p>Curved S-meter from S1 to S9+60 with a one-second peak hold, the S reading and dBm, slice letter and mode, frequency and SmartSDR station.</p></div>
-  <div class="card"><h3>Transmit</h3><p>Forward power on the arc: 0–120 W, or 0–600 W for a 500 W Aurora, picked from the serial number. SWR and mic level bars below.</p></div>
-  <div class="card"><h3>Meters</h3><p>Bar graphs with peak markers: S-meter, RF power, mic level (live on receive, so you can set it before keying) and speech-processor compression.</p></div>
-  <div class="card"><h3>Radio health</h3><p>Supply voltage and its lowest point on transmit, PA temperature and fan speed, plus PA current and fault status on radios that report them.</p></div>
-  <div class="card"><h3>VFO mode</h3><p>Optional, like a FlexControl: turn on <strong>Knob tuning</strong> on the display's setup page, then tap the Radio screen and the knob tunes the slice shown, with speed-up on fast turns. Buttons for the step size, the next slice, and exit.</p></div>
-  <div class="card"><h3>Status</h3><p>Standby when no SmartSDR is connected, Starting while the radio boots, Radio off when it doesn't answer.</p></div>
-</div>
+      <section class="card" aria-labelledby="help-title">
+         <h2 id="help-title">If setup does not start</h2>
+         <p>If the installer identifies a plain ESP32 instead of an ESP32-S3, unplug the USB-C cable at the display, turn that plug over, reconnect, and select the newly appearing port.</p>
+         <p>If Wi-Fi details are wrong, restart the display. After about 45 seconds without a connection, <code>SliceOled-XXXX</code> appears again; join it and correct the details at <code>http://192.168.4.1/</code>.</p>
+         <p class="muted small">The installer firmware contains no personal Wi-Fi details. The setup page saves credentials on your display. The display reads K4 CAT on TCP port 9200 and does not tune or transmit.</p>
+      </section>
 
-<h2>It can't change anything on your radio, unless you let it</h2>
-<p>Out of the box, SliceOled connects as a <strong>read-only, non-GUI client</strong>. It only listens to status and meter
-  messages and never sends a command that changes the radio.</p>
-<p>Knob tuning (VFO mode) is <strong>off</strong> until you tick <strong>Let the knob tune the radio</strong> on the
-  display's setup page. Then it can send <strong>only</strong> two kinds of command: tune the slice shown
-  (<code>slice tune</code>) and make a slice active (<code>slice set &lt;n&gt; active=1</code>). It never keys the
-  transmitter or changes power, antennas, profiles or other settings, and the knob does nothing while you transmit.
-  Untick it and the display is read-only again. Want a firmware that can never tune? Build it yourself with
-  <code>ENABLE_RADIO_CONTROL</code> set to <code>false</code>.</p>
-<p>Either way it doesn't take one of the radio's SmartSDR client slots, so SmartSDR, Maestro and your other apps keep
-  working exactly as before.</p>
-
-<table>
-  <tr><th>What</th><th>Port</th><th>Used for</th></tr>
-  <tr><td>Discovery broadcasts</td><td>UDP 4992</td><td>Listing the radios on your network on the setup page</td></tr>
-  <tr><td>API connection</td><td>TCP 4992</td><td>Model, slices, frequency, mode, transmit state</td></tr>
-  <tr><td>Meter stream</td><td>UDP 4993</td><td>Signal level, power, SWR, mic and compression 10–40 times a second; supply voltage, PA temperature and fan when they change</td></tr>
-</table>
-
-<h2 id="install">Install in your browser</h2>
-<p class="muted">About five minutes, nothing to install. Use <strong>Chrome</strong> or <strong>Edge</strong> on a Windows, Mac or
-  Linux computer; other browsers can't talk to USB devices.</p>
-
-<div class="install">
-  <esp-web-install-button manifest="firmware/manifest.json">
-    <button slot="activate">Install SliceOled</button>
-    <span slot="unsupported" class="note">This browser can't install firmware. Open this page in Chrome or Edge on a computer.</span>
-    <span slot="not-allowed" class="note">The installer needs a secure (https) page.</span>
-  </esp-web-install-button>
-  <span class="muted" id="fwver"></span>
-</div>
-
-<ol class="steps">
-  <li><strong>Plug in the board</strong>
-    Use a USB-C data cable, then click <em>Install SliceOled</em> above and choose the board's port.</li>
-  <li><strong>Install</strong>
-    For a first install, let it erase the device. To update later, don't erase: your Wi-Fi and radio choice are kept.</li>
-  <li><strong>Join the display's Wi-Fi</strong>
-    The display shows <em>Wi-Fi setup</em> and a network called <code>SliceOled-XXXX</code>. Join it from your phone. It has no password.</li>
-  <li><strong>Choose your network</strong>
-    The setup page opens by itself (or go to <code>http://192.168.4.1</code>). Tap <em>Find networks</em>, pick yours, type the password and tap <em>Save and connect</em>.</li>
-  <li><strong>Pick your radio</strong>
-    Put your phone back on your normal Wi-Fi and open <code>http://sliceoled.local/</code> or the address on the display. With one FlexRadio on the network it's found by itself.</li>
-</ol>
-<div class="note"><strong>The board has two chips that share one USB-C port.</strong> If the installer can't identify the chip, or says it's an
-  ESP32 rather than an ESP32-S3, flip the USB-C plug over and try again.</div>
-<p class="muted">Prefer the command line? Download the <code>.bin</code> from the
-  <a href="https://github.com/va3mw/SliceOled/releases/latest">latest release</a> and write it at address 0:
-  <code>esptool.py --chip esp32s3 write_flash 0x0 SliceOled-x.y.z.bin</code></p>
-
-<h2 id="build">Or build it yourself</h2>
-<p class="muted">With the Arduino IDE, if you want to change the code. Allow about an hour the first time, most of it waiting for installs and the first compile.</p>
-
-<h3>You'll need</h3>
-<ul>
-  <li>A <strong>FlexRadio</strong> (FLEX-6000 or 8000 series, or an Aurora) on your network</li>
-  <li>A <strong>Waveshare ESP32-S3-Knob-Touch-LCD-1.8</strong>. Check the exact name, because similar boards are wired differently.</li>
-  <li>A <strong>USB-C data cable</strong> (charge-only cables won't work), <strong>2.4 GHz Wi-Fi</strong> and a computer</li>
-</ul>
-
-<ol class="steps">
-  <li><strong>Install the Arduino IDE 2</strong>
-    Download it from <a href="https://www.arduino.cc/en/software">arduino.cc/en/software</a>.</li>
-  <li><strong>Add ESP32 support</strong>
-    Go to <em>Tools → Board → Boards Manager</em>, search <code>esp32</code>, and install <em>esp32 by Espressif Systems</em> (tested with 3.3.x).</li>
-  <li><strong>Install one library</strong>
-    Go to <em>Tools → Manage Libraries</em> and install <code>GFX Library for Arduino</code> by moononournation.</li>
-  <li><strong>Download SliceOled</strong>
-    On <a href="https://github.com/va3mw/SliceOled">GitHub</a>, click <em>Code → Download ZIP</em> and unzip it.</li>
-  <li><strong>Wi-Fi details (optional)</strong>
-    To build them in, copy <code>secrets.example.h</code> to <code>secrets.h</code> in the <code>SliceOled</code> folder and type in your Wi-Fi name and password. Skip this to set the Wi-Fi from your phone after uploading, as in the browser install.</li>
-  <li><strong>Choose the board settings</strong>
-    Open <code>SliceOled.ino</code>, plug in the board, and set the <em>Tools</em> menu as in the table below.</li>
-  <li><strong>Upload</strong>
-    Click <em>Upload</em>. When you see <code>Hash of data verified</code>, it worked.</li>
-  <li><strong>Pick your radio</strong>
-    With one FlexRadio on the network, the display finds it by itself. Otherwise, turn the knob to the Setup screen and open the address it shows (or <code>http://sliceoled.local/</code>) in a browser, then click <em>Use this radio</em> or type the radio's IP.</li>
-</ol>
-
-<table>
-  <tr><th>Tools setting</th><th>Value</th></tr>
-  <tr><td>Board</td><td>ESP32S3 Dev Module</td></tr>
-  <tr><td>Port</td><td>the port that appears when you plug the board in</td></tr>
-  <tr><td>USB CDC On Boot</td><td>Enabled</td></tr>
-  <tr><td>Flash Size</td><td>16MB</td></tr>
-  <tr><td>PSRAM</td><td>OPI PSRAM</td></tr>
-  <tr><td>Partition Scheme</td><td>16M Flash (3MB APP/9.9MB FATFS)</td></tr>
-</table>
-
-<div class="note"><strong>The first compile is slow.</strong> It builds the whole ESP32 system and the display library,
-  which can take 15–20 minutes on Windows. After that, builds take about a minute.</div>
-<div class="note"><strong>The board has two chips that share one USB-C port.</strong> Which chip you reach depends on which way up
-  the plug goes in. If the upload says <code>This chip is ESP32, not ESP32-S3</code>, flip the USB-C plug over, choose the new port and upload again.</div>
-<div class="note"><strong>Radio on another subnet, VLAN or VPN?</strong> It won't appear in the list on the setup page, because discovery uses broadcasts.
-  Type its IP address instead and it works fine.</div>
-
-<h3>If something's not right</h3>
-<table>
-  <tr><th>Problem</th><th>Fix</th></tr>
-  <tr><td>No port appears</td><td>Try another USB-C cable. It has to carry data.</td></tr>
-  <tr><td>Stuck on "Connecting to Wi-Fi"</td><td>Check the Wi-Fi name and password, and that the network is 2.4 GHz. After 45 seconds the display starts its own <code>SliceOled-XXXX</code> setup network so you can fix them.</td></tr>
-  <tr><td>Joined SliceOled-XXXX but no page opened</td><td>Go to <code>http://192.168.4.1</code> in a browser. Some phones need mobile data off while you do this.</td></tr>
-  <tr><td>"Radio off" but the radio is on</td><td>Check the IP on the setup page, and that the display can reach the radio.</td></tr>
-  <tr><td>"Standby" while SmartSDR is running</td><td>SmartSDR is on a different radio than the one the display watches. Check the setup page.</td></tr>
-  <tr><td>Meters frozen, frequency updates</td><td>A firewall is blocking UDP 4993 between the radio and the display.</td></tr>
-  <tr><td>Screen stays black</td><td>Set PSRAM to OPI PSRAM and USB CDC On Boot to Enabled, then upload again.</td></tr>
-  <tr><td>Knob goes the wrong way</td><td>Set <code>KNOB_REVERSED</code> to <code>true</code> in <code>config.h</code>.</td></tr>
-  <tr><td>Tapping the screen does nothing</td><td>Turn on <strong>Knob tuning</strong> on the display's setup page. VFO mode also needs the radio receiving with a slice open.</td></tr>
-</table>
-<p><strong>Found a problem, or have a concern or suggestion?</strong> Please
-  <a href="https://github.com/va3mw/SliceOled/issues/new">open an issue on GitHub</a>. Say which radio and SliceOled version
-  you have (the version is on the Setup screen).</p>
-<p class="muted">More detail in the <a href="https://github.com/va3mw/SliceOled#troubleshooting">README</a>.</p>
-
-<h2 id="stand">Desk stand (3D print)</h2>
-<p>A small stand that holds the display tilted back 45°, so you can read it from your chair.</p>
-<figure class="shot" style="max-width:720px"><img src="stand.png" alt="SliceOled desk stand: a round cradle tilted back 45 degrees, and the underside with four pockets for stick-on feet"></figure>
-<ul>
-  <li>Grips only the black base (the bottom 6 mm), so the knob ring turns freely. Hold the display in with double-sided tape on the floor of the cradle.</li>
-  <li>The top of the cradle is open, leaving room for a flat right-angle USB-C plug and the board's switch.</li>
-  <li>Four pockets underneath take 10 mm stick-on rubber feet, so it doesn't slide when you turn the knob.</li>
-  <li>About 71 × 54 × 50 mm.</li>
-</ul>
-<div class="btns">
-  <a class="btn primary" href="https://github.com/va3mw/SliceOled/raw/main/hardware/SliceOled-stand.stl">Download the STL</a>
-  <a class="btn secondary" href="https://github.com/va3mw/SliceOled/blob/main/hardware/SliceOled-stand.stl">View it in 3D on GitHub</a>
-</div>
-
-<h2 id="ai">Different display? Use the AI prompt</h2>
-<p>Have a different screen, such as an SSD1306 or SH1106 OLED, a round GC9A01, an ST7789, a LilyGO T-Display or a CYD? The FlexRadio code works on
-  any ESP32, so only the screen driver and layouts need to change. An AI coding assistant such as
-  <a href="https://claude.com/claude-code">Claude Code</a> can do that for you. This project was built with it.</p>
-
-<ol class="steps">
-  <li><strong>Find out about your hardware</strong>
-    The exact board model, the display controller chip, its size, how it's wired (I²C or SPI, which pins), your inputs, and the maker's example code if there is any.</li>
-  <li><strong>Clone the project and open it in Claude Code</strong>
-    <pre><code>git clone https://github.com/va3mw/SliceOled
-cd SliceOled</code></pre></li>
-  <li><strong>Paste the prompt below</strong>
-    Fill in the parts in [brackets]. A longer version with notes for small monochrome OLEDs is in
-    <a href="https://github.com/va3mw/SliceOled/blob/main/docs/AI_PORTING_PROMPT.md">docs/AI_PORTING_PROMPT.md</a>.</li>
-  <li><strong>Upload, look and describe what you see</strong>
-    "Upside down", "colours inverted", "shifted left", "text too small". A photo helps. These are usually one-line fixes.</li>
-</ol>
-
-<div class="copy">
-<button type="button" onclick="copyPrompt(this)">Copy</button>
-<pre><code id="prompt">I want to run this SliceOled FlexRadio meter project on different hardware.
-
-My hardware:
-- Board / microcontroller: [e.g. ESP32-S3 DevKitC, LilyGO T-Display S3, Heltec WiFi Kit 32]
-- Display: [e.g. 1.3" SH1106 128x64 monochrome OLED] using the [controller chip] controller
-- Connection and pins: [e.g. I2C, SDA=21, SCL=22, address 0x3C]  (or "see vendor-demo/")
-- Inputs: [e.g. rotary encoder on pins 32/33 with push button on 25 / two buttons / touchscreen / none]
-- Maker's example code: [vendor-demo/ folder, or "none"]
-
-Please:
-1. Read the README and the code first. Keep Flex.cpp, Flex.h, Setup.cpp and Setup.h unchanged:
-   they are the FlexRadio API client (read-only unless knob tuning is turned on) and the web
-   setup page, and do not depend on the screen. Adapt Knob.cpp and Touch.cpp to my inputs.
-2. Replace the screen driver (Display_ST77916.*, esp_lcd_st77916.*, Canvas16.h) with one that
-   works for my display. Prefer a well-known library (Arduino_GFX, Adafruit_GFX + the matching
-   driver, U8g2 for monochrome OLEDs, or TFT_eSPI) and draw into an off-screen buffer that is sent
-   to the screen in one go, so meters don't flicker.
-3. Redesign the four screens in UI.cpp to fit my display's size, shape and colours. Keep the same
-   information, in this order of importance:
-   - Receive: S-meter bar or arc with S1..S9 and S9+ marks and a 1 s peak hold, the S reading,
-     slice letter and mode, frequency in MHz (e.g. 14.074.000).
-   - Transmit: forward power bar with the watts number, SWR bar and number, mic level bar.
-   - Status messages: Standby, Radio off, Starting, No radio, No Wi-Fi.
-   - Meters screen: bars with peak markers for S-meter, RF power, mic level and compression.
-   - Radio health screen: supply voltage and its lowest point on transmit, PA temperature,
-     fan speed (plus PA current, FET temperature and fault status where the radio reports them).
-   - Setup screen: the display's IP address, sliceoled.local, the chosen radio, the version.
-   If the screen is too small for everything, drop the less important items rather than
-   making text unreadable.
-4. Update the input handling in SliceOled.ino for my inputs (or, if there are none, show the
-   Setup screen only until a radio is chosen, then stay on the Radio screen).
-5. Update config.h, README.md (board settings in the Arduino IDE Tools menu, libraries to
-   install, wiring) and THIRD_PARTY_NOTICES.md to match.
-6. Compile with arduino-cli for my board to make sure it builds, and fix any errors.
-Do not put my Wi-Fi password in any file except secrets.h, which git ignores.</code></pre>
-</div>
-
-<footer>
-  <p>Display driver layer from <a href="https://github.com/Chuck3CZ/WS-Knob-MeteoPlaneRadar">Chuck3CZ/WS-Knob-MeteoPlaneRadar</a> (MIT) ·
-    <code>esp_lcd_st77916</code> by Espressif (Apache-2.0) · fonts: GNU FreeFont via Adafruit GFX ·
-    <a href="https://github.com/flexradio/smartsdr-api-docs/wiki">FlexRadio SmartSDR API</a> ·
-    built with <a href="https://claude.com/claude-code">Claude Code</a>.</p>
-  <p>Screen images are drawn by <code>tools/render_screens.py</code> from the same layout and fonts as the firmware.
-    FlexRadio, SmartSDR, Maestro and Aurora are trademarks of FlexRadio Systems.</p>
-  <p>MIT License · <a href="https://github.com/va3mw/SliceOled">github.com/va3mw/SliceOled</a></p>
-</footer>
-</main>
-<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
-<script>
-fetch('firmware/manifest.json').then(r => r.json()).then(m => {
-  document.getElementById('fwver').textContent = 'Version ' + m.version;
-}).catch(() => {});
-</script>
-<script>
-  function copyPrompt(btn) {
-    navigator.clipboard.writeText(document.getElementById('prompt').textContent).then(() => {
-      btn.textContent = 'Copied'; setTimeout(() => btn.textContent = 'Copy', 1500);
-    });
-  }
-</script>
+      <footer>
+         <a href="https://github.com/ny4i/SliceLiteK4">Source and build instructions</a>
+         · <a href="https://github.com/ny4i/SliceLiteK4/issues">Report a problem</a>
+      </footer>
+   </main>
+   <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+   <script>
+      fetch("firmware/manifest.json")
+         .then((response) => response.json())
+         .then((manifest) => { document.querySelector("#firmware-version").textContent = manifest.version; })
+         .catch(() => { document.querySelector("#firmware-version").textContent = "unavailable"; });
+   </script>
 </body>
 </html>

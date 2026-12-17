@@ -60,3 +60,13 @@ uses the ESP32's own IP and mDNS hostname.
 The desktop server probes each local IPv4 interface through the same client
 executable and shared discovery parser. Manual IP entry remains available
 when broadcasts do not cross the user's router.
+
+## Browser installer
+
+GitHub Pages serves `docs/index.html` from the fork's `main` branch. ESP Web
+Tools reads `docs/firmware/manifest.json` and flashes the ESP32-S3 bootloader,
+partition table, boot app selector, and K4 application at their listed offsets.
+The published application is built from a clean checkout without `secrets.h`;
+the firmware's local setup page collects Wi-Fi credentials after installation.
+The physical display and desktop preview share the K4 decoder, while the
+installer only delivers firmware and does not handle radio data.
