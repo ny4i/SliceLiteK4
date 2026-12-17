@@ -5,6 +5,8 @@ SliceOled is a round desk meter for the **Elecraft K4** and the
 The first K4 version is read-only: the knob changes screens, and touch does
 not tune the radio.
 
+**Thanks to Mike Walker VA3MW for the original project which connected to Flex.** I just adapted it to talk to the K4 via the network.
+
 The screen shows frequency, mode and S-meter on receive; forward power, SWR,
 ALC and compression on transmit. ALC is the K4's reported meter value, not a
 microphone level in dB. The Health screen shows K4 supply voltage, PA
