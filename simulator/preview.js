@@ -297,7 +297,7 @@ function setup(state) {
    ctx.fillRect(70, 198, 220, 1);
    write(state === "no-radio" ? "No K4 selected" : sample.radio, 180, 240, 21, state === "no-radio" ? colors.power : colors.text, "bold");
    write(isLive() && sample.ip ? `K4 IP: ${sample.ip}` : "Sample data", 180, 268, 16, colors.muted);
-   write("version 1.5.1-k4", 180, 306, 15, colors.muted);
+   write("version 1.5.2-k4", 180, 306, 15, colors.muted);
    dots(3);
 }
 

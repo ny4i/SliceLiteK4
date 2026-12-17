@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
          continue;
       }
       protocol.reset();
-      // RDY enables the K4's supply and temperature reports for this client.
+      // SIFP1 and SIRF1 enable supply and temperature reports for this client.
       const char* initial = K4Protocol::startupCommands();
       if (!sendCommands(socket, initial)) {
          closeSocket(socket);

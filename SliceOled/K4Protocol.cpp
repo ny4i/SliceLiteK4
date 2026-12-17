@@ -110,7 +110,7 @@ void K4Protocol::selectFrequency() {
 }
 
 const char* K4Protocol::startupCommands() {
-   return "RDY;K41;AI4;SMH1;TM1;FA;FB;FT;MD;DT;IF;TQ;SMH;SM;";
+   return "K41;AI4;SIFP1;SIRF1;SMH1;TM1;FA;FB;FT;MD;DT;IF;TQ;SMH;SM;";
 }
 
 const char* K4Protocol::pollCommands() {

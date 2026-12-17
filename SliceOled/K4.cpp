@@ -29,6 +29,19 @@ namespace {
       k4.state = state;
    }
 
+   bool writeCommands(const char* commands) {
+      const size_t expected = strlen(commands);
+      const uint32_t started = millis();
+      const size_t sent = client.print(commands);
+      const uint32_t elapsed = millis() - started;
+      if (sent != expected || elapsed > 250) {
+         Serial.printf("K4 CAT write: %u/%u bytes in %lu ms, Wi-Fi RSSI %d\n",
+                       static_cast<unsigned>(sent), static_cast<unsigned>(expected),
+                       static_cast<unsigned long>(elapsed), WiFi.RSSI());
+      }
+      return sent == expected;
+   }
+
    void copyReading() {
       const K4Reading& value = protocol.reading();
       k4.haveSlice = value.haveFrequency;
@@ -50,7 +63,8 @@ namespace {
 
    void listenDiscovery() {
       int bytes = discovery.parsePacket();
-      while (bytes > 0) {
+      int handled = 0;
+      while (bytes > 0 && handled++ < 8) {
          char packet[256];
          int count = discovery.read(packet, sizeof(packet) - 1);
          packet[count > 0 ? count : 0] = 0;
@@ -84,7 +98,7 @@ namespace {
       response[responseLength] = 0;
       if (protocol.accept(response)) {
          k4ResponseCount++;
-         k4.responseMillis = millis();
+         lastReply = k4.responseMillis = millis();
          copyReading();
       }
       responseLength = 0;
@@ -156,6 +170,7 @@ void k4WifiLost() {
 
 bool k4Loop() {
    K4State before = k4.state;
+   uint32_t responsesBefore = k4ResponseCount;
    uint32_t now = millis();
    if (WiFi.status() != WL_CONNECTED) {
       setState(K4_NO_WIFI);
@@ -193,33 +208,45 @@ bool k4Loop() {
       }
       protocol.reset();
       responseLength = 0;
-      client.print(K4Protocol::startupCommands());
+      if (!writeCommands(K4Protocol::startupCommands())) {
+         resetConnection();
+         return true;
+      }
       lastReply = lastPoll = lastPing = now;
       setState(K4_NO_API);
    }
-   while (client.available()) {
+   int readCount = 0;
+   while (readCount++ < 256 && client.available()) {
       int next = client.read();
       if (next == ';') {
          handleResponse();
-         lastReply = now;
       } else if (next >= 32 && next <= 126 && responseLength < sizeof(response) - 1) {
          response[responseLength++] = static_cast<char>(next);
       } else {
          responseLength = 0;
       }
    }
-   if (now - lastPoll >= 500) {
-      client.print(K4Protocol::pollCommands());
+   if (now - lastPoll >= 2000) {
+      if (!writeCommands(K4Protocol::pollCommands())) {
+         resetConnection();
+         return true;
+      }
       lastPoll = now;
    }
    if (now - lastPing >= 1000) {
-      client.print(K4Protocol::keepaliveCommand());
+      if (!writeCommands(K4Protocol::keepaliveCommand())) {
+         resetConnection();
+         return true;
+      }
       lastPing = now;
    }
-   if (now - lastReply > 10000) {
+   // A response can arrive after `now` was sampled at the start of this pass.
+   // Use a fresh clock value to avoid an unsigned underflow and false timeout.
+   if (millis() - lastReply > 10000) {
+      Serial.println("K4 CAT reply timeout");
       resetConnection();
    }
-   return before != k4.state || k4.responseMillis == now;
+   return before != k4.state || k4ResponseCount != responsesBefore;
 }
 
 bool k4CanTune() { return false; }

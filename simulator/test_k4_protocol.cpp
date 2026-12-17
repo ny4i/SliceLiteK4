@@ -60,7 +60,7 @@ int main() {
    assert(protocol.reading().vfoLetter == 'A');
    assert(!protocol.accept("TX;"));  // TX is a set command, not a radio status response.
 
-   assert(std::strncmp(K4Protocol::startupCommands(), "RDY;", 4) == 0);
+   assert(std::strstr(K4Protocol::startupCommands(), "SIFP1;SIRF1;") != nullptr);
    assert(protocol.accept("SIFPVS:13.70,IS:1.90,V10:10.49,V8:8.13,V5:4.82,VL:2.00,VH:27.16,VD:3.34,VR:0.83,TF:36.5;"));
    assert(std::fabs(protocol.reading().supplyV - 13.7f) < 0.001f);
    assert(protocol.accept("SIRFV8:8.0,V5:5.0,LT:29,LM:5,PA:0.6,PM:0,PT:25;"));

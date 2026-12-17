@@ -189,6 +189,7 @@ static void sendStatus() {
   jsonKV(j, "wifiSsid", wifiSsid.c_str());
   jsonKV(j, "wifiSource", wifiSource.c_str());
   jsonKV(j, "wifiState", WiFi.status() == WL_CONNECTED ? "connected" : (setupHaveWifi() ? "connecting" : "not set"));
+  j += "\"wifiRssi\":"; j += WiFi.status() == WL_CONNECTED ? String(WiFi.RSSI()) : "null"; j += ',';
   jsonKV(j, "apName", apOn ? apName : "");
   jsonKV(j, "wifiError", WiFi.status() == WL_CONNECTED ? "" : failText(lastFailReason));
   j += "\"vfoBuilt\":"; j += ENABLE_RADIO_CONTROL ? "true" : "false"; j += ',';
@@ -411,7 +412,8 @@ async function load(){
   $('apNote').hidden=!s.apName;
   $('wifiName').textContent=s.wifiSsid||'No Wi-Fi network set';
   $('wifiState').textContent={connected:'connected',connecting:'connecting...','not set':'choose a network below'}[s.wifiState]
-    +({saved:'  ·  saved on this display',firmware:'  ·  built into the firmware'}[s.wifiSource]||'');
+    +({saved:'  ·  saved on this display',firmware:'  ·  built into the firmware'}[s.wifiSource]||'')
+    +(Number.isFinite(s.wifiRssi)?'  ·  '+s.wifiRssi+' dBm':'');
   $('wforget').disabled=s.wifiSource!=='saved';
   if(!vfoBusy){
     $('vfo').checked=!!s.vfo; $('vfo').disabled=!s.vfoBuilt;

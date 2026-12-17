@@ -56,7 +56,7 @@ selected. Live mode requires the local server above.
 ## Set up the Waveshare display
 
 Use the **Waveshare ESP32-S3-Knob-Touch-LCD-1.8** and a USB-C data cable. The
-current K4 firmware is **1.5.1-k4** and must be built from this fork's source.
+current K4 firmware is **1.5.2-k4** and must be built from this fork's source.
 The browser installer under `docs/` still contains the older 1.3.0 FlexRadio
 firmware; it will not install this K4 version.
 
@@ -121,8 +121,8 @@ device's setup page.** The setup page saves credentials in ESP32 flash.
 
 The K4 CAT connection is on TCP port 9200. The client requests frequency,
 mode, transmit status and high-resolution S-meter readings, enables K4 TX
-meter reports, enables asynchronous supply and temperature reports with `RDY;`,
-and sends `PING;` once per second to keep the session alive.
+meter reports, enables asynchronous supply and temperature reports with
+`SIFP1;SIRF1;`, and sends `PING;` once per second to keep the session alive.
 The CAT commands that enable reports affect this client session; no tune,
 transmit, power, or antenna commands are sent.
 

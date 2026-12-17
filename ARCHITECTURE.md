@@ -11,8 +11,10 @@ when present. Invalid responses leave the reading unchanged.
 On the ESP32, `K4.cpp` owns TCP port 9200 and UDP discovery on port 9100. It
 probes with `findk4`, retries the CAT connection, requests per-client reports,
 sends `PING;`, frames CAT responses at semicolons, and copies decoded values
-into `K4Info k4`. A saved or default IP overrides discovery; with no IP and
-exactly one K4 found, it selects that K4. Only the Arduino loop updates `k4`.
+into `K4Info k4`. CAT input is capped per loop pass so a burst of radio reports
+cannot monopolize the display and setup server. A saved or default IP overrides
+discovery; with no IP and exactly one K4 found, it selects that K4. Only the
+Arduino loop updates `k4`.
 `K4.cpp` is the only firmware module that sends CAT commands. The VFO interface
 is inert in this read-only build.
 
@@ -34,7 +36,7 @@ sends complete frames to the Waveshare QSPI panel. `Knob.cpp` decodes the
 encoder and `Touch.cpp` handles touch. The original Flex client and VFO code
 are under `reference/` outside the Arduino sketch build.
 
-`RDY;` enables asynchronous `SIFP` and `SIRF` reports on the CAT connection.
+`SIFP1;SIRF1;` enables asynchronous `SIFP` and `SIRF` reports on the CAT connection.
 The decoder reads `VS` supply voltage, `PT` PA temperature, and `LT` LPA
 temperature into `K4Info`; absent readings stay `NAN` and the Health screen
 renders `--`. The Health screen also tracks the lowest supply voltage during
